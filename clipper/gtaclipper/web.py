@@ -23,7 +23,7 @@ header{display:flex;gap:12px;align-items:center;flex-wrap:wrap;padding:14px 20px
 h1{font-size:18px;margin:0 12px 0 0}h2{font-size:16px;margin:28px 0 12px}main{padding:0 20px 40px;max-width:1400px;margin:auto}
 .pill{padding:4px 10px;border-radius:99px;background:var(--card);border:1px solid var(--line);color:var(--mut);font-size:13px}
 .pill.run{color:#fff;background:var(--acc);border-color:var(--acc)}
-button,.btn{background:var(--acc);color:#fff;border:0;border-radius:8px;padding:8px 14px;font:inherit;cursor:pointer}
+button,.btn{background:var(--acc);color:#fff;border:0;text-decoration:none;display:inline-block;border-radius:8px;padding:8px 14px;font:inherit;cursor:pointer}
 button.sec{background:var(--card);border:1px solid var(--line);color:var(--fg)}button.no{background:var(--bad)}button.ok{background:var(--ok)}
 input,textarea,select{width:100%;background:#0c0e12;color:var(--fg);border:1px solid var(--line);border-radius:8px;padding:8px;font:inherit}
 textarea{font-family:ui-monospace,Consolas,monospace;font-size:13px}label{display:block;color:var(--mut);font-size:13px;margin:8px 0 4px}
@@ -97,7 +97,7 @@ def page():
     learn = st.get("last_learn_changes")
     return f"""<!doctype html><html lang=pt-br><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1">
 <title>GTA Clipper</title><style>{CSS}</style><header><h1>🎬 GTA Clipper</h1><span id=st class=pill>…</span>
-<span class=pill>último ciclo: {E(st.get('last_run', 'nunca'))}</span>
+<span class=pill>último ciclo: {E(st.get('last_run', 'nunca').replace('T', ' '))}</span>
 <form method=post action=/run><button>Rodar agora</button></form>
 {f'<span class=pill style="color:#fff;background:var(--bad)">{E(pipeline.STATUS["last_error"] or "")}</span>' if pipeline.STATUS.get("last_error") else ''}</header>
 <main>

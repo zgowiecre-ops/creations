@@ -5,13 +5,13 @@ Pick the {n} BEST moments for viral Shorts. Each clip must be between {min} and 
 What performs: a clear payoff (rage, panic, huge laugh, insane chase/crash, scam/betrayal, unexpected NPC moment, hot take), a story that makes sense without context, and energy from second 0. Cold open: start the clip ON the most extreme line or at most 1 second before it, end right after the payoff/reaction. Avoid dead air, reading chat, ads, sponsor talk, or slurs/hateful content.
 
 For each clip write:
-- hook: on-screen text for the first 5 seconds, max 7 words, curiosity-gap clickbait that is TRUE to the clip (e.g. "HE DIDN'T EXPECT THIS COP", "GTA 6 NPCS ARE TOO SMART").
+- hook: on-screen text for the first 4 seconds, max 7 words, curiosity-gap clickbait that is TRUE to the clip (e.g. "HE DIDN'T EXPECT THIS COP", "GTA 6 NPCS ARE TOO SMART").
 - narration: one short spoken sentence (max 12 words) that voices the hook, e.g. "xQc just found the most broken thing in GTA 6".
-- title: max 60 chars, punchy, includes the streamer's name, no hashtags.
+- title: max 60 chars, punchy, includes the streamer's name, ends with one emoji, no hashtags.
 - description: 1-2 sentences + 3 hashtags (#gta6 #streamer #shorts style).
 - tags: 5-8 lowercase search tags.
 - score: 1-10 predicted virality.
 - why: max 10 words explaining the payoff.
 
-Reply with ONLY a JSON array, no prose:
-[{{"start": 1234.5, "end": 1312.0, "hook": "...", "narration": "...", "title": "...", "description": "...", "tags": ["..."], "score": 8, "why": "..."}}]
+Return fewer clips rather than weak ones. Reply with ONLY JSON, no prose:
+{{"clips": [{{"start": 1234.5, "end": 1262.0, "hook": "...", "narration": "...", "title": "...", "description": "...", "tags": ["..."], "score": 8, "why": "..."}}]}}
