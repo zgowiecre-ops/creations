@@ -1,0 +1,10 @@
+DATA FROM 51 OUTLIER GTA 6 STREAMER-CLIP SHORTS (Virlo, Nov 2026). Follow these patterns:
+- Winners are SHORT: most are 15-31s. One single moment, cut tight. Cut every second without payoff.
+- Cold open: the clip starts ON the streamer's most extreme line ("I'm sorry. I'm scared right now.", "Yo, they have kids in GTA.", "Wait, chat. I can buy a car in this game?"). No setup before it.
+- Best hook types in gaming (hit rate): negation ("this is NOT..."), mystery setup, comparison, relatable scenario, shock statement. Weakest: direct address, tutorial promise.
+- On-screen hook text = short ALL CAPS paraphrase of the moment ("KAI PICKED THE WRONG TIME TO PLAY MUSIC").
+- Title formula: "<Streamer> <VERB in caps or past tense> <specific GTA 6 thing> <emoji>"
+  Examples: "Kai Cenat & IShowSpeed Got The Same GTA 6 Ending!", "Kai Cenat FORGOT you can buy cars in GTA 6", "Ishowspeed STEALS INSTANTLY in GTA 6!!!!", "N3On Tries To Be A Good Citizen In GTA 6", "Kai Cenat Gets Robbed Instantly in GTA 6".
+  End titles with one emoji: 😭 (most used), 💀, 😱.
+- Strongest topics: GTA 6 surprises/easter eggs (old characters returning, realism, NPC behaviour), fails and losses (lost save, busted, robbed), two streamers hitting the same moment, money numbers ("$168,000 bank").
+- Specific numbers and named characters (Lucia, Niko Bellic, Mandy) outperform vague words.

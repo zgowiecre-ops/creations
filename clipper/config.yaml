@@ -66,8 +66,10 @@ detect:
   skip_start_sec: 300    # ignora os primeiros 5 min (tela de "starting soon")
 
 clip:
-  min_sec: 60
-  max_sec: 90
+  # Dados do Virlo: os cortes de GTA 6 que bombaram tem 15-31s.
+  # Para voltar ao formato 1:00-1:30, troque para 60 / 90.
+  min_sec: 20
+  max_sec: 45
   per_vod: 4             # cortes gerados por VOD (você aprova 2 por dia)
 
 render:
@@ -77,7 +79,7 @@ render:
   hook_seconds: 5
   font: "Arial Black"    # no Windows já existe
   caption_words: 3       # palavras por bloco de legenda
-  narration: true        # narra o gancho com ElevenLabs TTS
+  narration: false       # Virlo: outliers usam a fala do streamer, sem narração de IA
   crf: 20
 
 llm:

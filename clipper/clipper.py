@@ -124,10 +124,11 @@ def select(streamer_name, segments):
     c = CFG["clip"]
     body = "\n\n".join(f"### SEGMENTO {i+1}\n{compact(w)}" for i, w in enumerate(segments) if w)
     prompt = PROMPT.format(streamer=streamer_name, n=c["per_vod"], min=c["min_sec"], max=c["max_sec"])
-    for f, label in ((ROOT / "meus_melhores.txt", "Our own best-performing hooks (repeat what works)"),
+    for f, label in ((ROOT / "virlo_insights.txt", "Proven patterns from viral data"),
+                     (ROOT / "meus_melhores.txt", "Our own best-performing hooks (repeat what works)"),
                      (ROOT / "hooks_semana.txt", "Titles of outlier GTA 6 Shorts this week (copy the style, not the words)")):
         if f.exists():
-            prompt += f"\n\n{label}:\n{f.read_text(encoding='utf-8')[:1500]}"
+            prompt += f"\n\n{label}:\n{f.read_text(encoding='utf-8')[:2500]}"
     msg = anthropic.Anthropic().messages.create(
         model=CFG["llm"]["model"], max_tokens=CFG["llm"]["max_tokens"],
         system=prompt, messages=[{"role": "user", "content": body}])
