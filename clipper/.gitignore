@@ -13,3 +13,11 @@ hooks_semana.txt
 meus_melhores.txt
 relatorio_*.md
 log.txt
+data/
+build/
+dist/
+installer_out/
+*.spec
+bin_ffmpeg/
+ffmpeg_tmp/
+ffmpeg.zip

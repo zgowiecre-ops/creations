@@ -1,0 +1,28 @@
+PLAYBOOK FROM VIRAL DATA (Virlo, Nov 2026: 51 YouTube outliers + 920 YouTube/TikTok GTA 6 streamer clips)
+
+LENGTH & CUT
+- Winners are SHORT: most are 15-31s, one single moment cut tight. Remove every second without payoff.
+- Cold open: start ON the streamer's most extreme line. The best openers are the streamer's own words:
+  "No, no, no, no, no, get out, get out, get out, bro" / "I'm sorry. I'm scared right now." /
+  "Ah damn! They used the real son, didn't they?" / "Wait, chat. I can buy a car in this game?"
+
+WHAT MOMENTS WIN (trends rising now)
+1. Emotional ending reactions (biggest: 18.7M views in 17 clips) - crying, shouting, "we walk off into the sunset as a family". Title with "ending"/"finale"; two streamers hitting the same ending is gold.
+2. NPC interaction comedy - absurd NPC dialogue/behaviour + the streamer's exaggerated reaction.
+3. Losses and bad luck - lost save ("90 hours gone", "98% -> 61%"), robbed, busted, crashed.
+4. Streamer/celebrity sightings and easter eggs inside GTA 6 (Druski, Niko Bellic, "they used the real...").
+5. Radio/music moments - streamer singing/dancing to a song in-game.
+- Gameplay commentary over-performs (1.4x). Angry tone over-indexes (1.7x). Outdoor city chaos (2.8x).
+
+HOOK TEXT (on-screen, first 4s)
+- Best hook types: story tease (1.5x), question (1.3x), negation, mystery, shock statement. Weakest: direct address, tutorial promise.
+- Short ALL CAPS paraphrase that promises an emotional payoff: "KAI PICKED THE WRONG TIME TO PLAY MUSIC", "HE LOST 90 HOURS".
+
+TITLE FORMULA
+- "<Streamer> <strong verb/emotion> <specific GTA 6 thing> <one emoji>" - emoji 😭 (most used), 💀, 😱, 💔.
+  e.g. "Kai Cenat & IShowSpeed Got The Same GTA 6 Ending! 💔", "Speed Throws Kid Over in GTA6 💀",
+  "Kai Cenat FORGOT you can buy cars in GTA 6 😭", "Bro has the worst luck ever ☠️".
+- Promise the emotional payoff ("cries after ending", "loses his mind", "worst luck ever").
+- Use specific names (Lucia, Jason, Niko Bellic) and numbers ("$168,000", "90 hours").
+
+CHANNEL SIZE DOES NOT MATTER: most outliers came from channels with 100-4,000 followers.

@@ -1,0 +1,86 @@
+# ============================================================
+#  GTA Clipper - configuração (o painel edita este arquivo)
+# ============================================================
+
+# channel: página de VODs. O app busca VODs novos sozinho por ela.
+# facecam: "auto" detecta a webcam em cada corte. Se errar, troque por
+#          {x: 0, y: 356, w: 424, h: 240} (pixels do vídeo 1920x1080).
+streamers:
+  kaicenat:    {name: "Kai Cenat",    priority: 1, channel: "https://www.twitch.tv/kaicenat/videos?filter=archives&sort=time", facecam: auto}
+  xqc:         {name: "xQc",          priority: 1, channel: "https://kick.com/xqc/videos", facecam: auto}
+  ishowspeed:  {name: "IShowSpeed",   priority: 1, channel: "https://www.youtube.com/@IShowSpeed/streams", facecam: auto}
+  buddha:      {name: "Buddha",       priority: 2, channel: "https://www.twitch.tv/buddha/videos?filter=archives&sort=time", facecam: auto}
+  aishahsofey: {name: "Aishah Sofey", priority: 2, channel: "https://www.twitch.tv/aishahsofey/videos?filter=archives&sort=time", facecam: auto}
+  summit1g:    {name: "Summit1g",     priority: 2, channel: "https://www.twitch.tv/summit1g/videos?filter=archives&sort=time", facecam: auto}
+  n3on:        {name: "N3ON",         priority: 2, channel: "https://kick.com/n3on/videos", facecam: auto}
+  lacy:        {name: "Lacy",         priority: 2, channel: "https://www.twitch.tv/lacy/videos?filter=archives&sort=time", facecam: auto}
+  nickeh30:    {name: "NickEh30",     priority: 3, channel: "https://www.twitch.tv/nickeh30/videos?filter=archives&sort=time", facecam: auto}
+  ohnepixel:   {name: "Ohnepixel",    priority: 3, channel: "https://www.twitch.tv/ohnepixel/videos?filter=archives&sort=time", facecam: auto}
+  honeymad:    {name: "HoneyMad",     priority: 3, channel: "https://www.twitch.tv/honeymad/videos?filter=archives&sort=time", facecam: auto}
+  rraenee:     {name: "rraenee",      priority: 3, channel: "https://kick.com/rraenee/videos", facecam: auto}
+
+schedule:
+  daily_time: "04:00"        # busca e processa VODs novos
+  vods_per_day: 1            # 1 VOD gera 'clip.per_vod' cortes
+  research_weekday: 0        # 0 = segunda: pesquisa de outliers
+  review_weekday: 4          # 4 = sexta: relatório + IA atualiza os padrões
+  weekly_time: "08:00"
+
+discover:
+  auto: true                 # buscar VODs novos nos canais acima
+  gta_title_regex: "gta|grand theft|vice city|leonida|lucia"
+  require_gta_title: false   # true = ignora VODs sem GTA no título
+  min_vod_minutes: 60
+  max_vod_age_days: 4
+
+detect:
+  window_sec: 90             # tamanho de cada trecho analisado
+  local_candidates: 24       # trechos transcritos localmente (grátis)
+  llm_candidates: 12         # melhores trechos enviados ao Sonnet
+  min_gap_sec: 240
+  skip_start_sec: 300
+
+local_ai:
+  whisper: true              # transcrição local para achar os momentos
+  cpu_model: "small.en"
+  gpu_model: "large-v3-turbo"
+  full_vod_on_gpu: true      # com GPU NVIDIA, transcreve a live inteira
+
+clip:
+  # Dados do Virlo: os cortes de GTA 6 que bombaram tem 15-31s.
+  min_sec: 20
+  max_sec: 45
+  per_vod: 4
+
+render:
+  width: 1080
+  height: 1920
+  facecam_height: 760
+  hook_seconds: 4
+  font: "Arial Black"
+  caption_words: 3
+  narration: false
+  encoder: auto              # auto | h264_nvenc | h264_qsv | h264_amf | libx264
+  crf: 20
+
+llm:
+  # Usa o Claude Code logado na sua assinatura (sem API).
+  model: sonnet
+  effort: medium
+  timeout_sec: 900
+
+elevenlabs:
+  stt_model: scribe_v1       # legendas finais (só os cortes escolhidos)
+  tts_model: eleven_flash_v2_5
+  voice_id: "pNInz6obpgDQGcFmaJgB"
+  language: en
+
+youtube:
+  timezone: "America/Sao_Paulo"
+  slots: ["12:00", "19:00"]
+  category_id: "20"
+  default_tags: ["gta 6", "gta vi", "shorts", "streamer", "clips"]
+  auto_approve_min_score: 0  # 0 = você aprova tudo; ex.: 9 aprova sozinho os melhores
+
+server:
+  port: 8765

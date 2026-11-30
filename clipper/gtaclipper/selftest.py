@@ -1,0 +1,78 @@
+"""Autoteste do app empacotado: GTAClipper.exe selftest (usado no build e para diagnóstico)."""
+import json
+import os
+import time
+import traceback
+from pathlib import Path
+
+
+def main():
+    from .core import DIRS, HOME, ensure_ffmpeg, ffmpeg, run, video_encoder, duration
+    results, ok = [], True
+
+    def check(name, fn):
+        nonlocal ok
+        t = time.time()
+        try:
+            info = fn()
+            results.append(f"OK   {name} ({time.time() - t:.1f}s) {info or ''}")
+        except Exception:
+            ok = False
+            results.append(f"FAIL {name}\n{traceback.format_exc()[-1500:]}")
+
+    work = DIRS["work"] / "selftest"
+    work.mkdir(parents=True, exist_ok=True)
+    src = work / "src.mp4"
+
+    check("ffmpeg", lambda: (ensure_ffmpeg(), ffmpeg())[1])
+    check("encoder", lambda: video_encoder()[0])
+    check("video de teste", lambda: run([ffmpeg(), "-y", "-v", "error", "-f", "lavfi", "-i", "testsrc2=s=1920x1080:r=30:d=12",
+                                          "-f", "lavfi", "-i", "sine=f=440:d=12", "-c:v", "libx264", "-preset", "ultrafast",
+                                          "-c:a", "aac", "-shortest", str(src)]))
+
+    def imports():
+        import cv2, ctranslate2, faster_whisper, yt_dlp, googleapiclient.discovery, google_auth_oauthlib  # noqa
+        from googleapiclient.discovery import build
+        build("youtube", "v3", developerKey="x", static_discovery=True)
+        return f"cv2 {cv2.__version__}, ct2 {ctranslate2.__version__}, yt-dlp {yt_dlp.version.__version__}"
+    check("bibliotecas", imports)
+
+    def face():
+        from . import analysis
+        analysis._faces(analysis._frames(src, n=4))
+        return "YuNet carregado"
+    check("detector de rosto", face)
+
+    def loud():
+        from . import analysis
+        return f"{len(analysis.loudness(src))}s de áudio"
+    check("análise de volume", loud)
+
+    def whisper():
+        from . import analysis
+        from .core import CFG
+        CFG["local_ai"]["cpu_model"] = os.environ.get("SELFTEST_WHISPER", "tiny.en")
+        return f"{len(analysis.transcribe_local(src, 0, 5))} palavras"
+    check("Whisper local", whisper)
+
+    def render_both():
+        from . import render
+        words = [{"t": w, "s": i * 0.4, "e": i * 0.4 + 0.3} for i, w in enumerate("no way bro the cops".split())]
+        for name, fc in (("split", {"x": 0, "y": 356, "w": 424, "h": 240}), ("full", None)):
+            out = work / name
+            out.mkdir(exist_ok=True)
+            render.render(src, 1.0, 8.0, out, words, "HE DIDNT EXPECT THIS", fc)
+            assert duration(out / "clip.mp4") > 7.5
+        return "split + full"
+    check("render", render_both)
+
+    def claude():
+        from . import ai
+        return json.dumps(ai.claude_status())
+    check("Claude Code (informativo)", claude)
+
+    report = "\n".join(results)
+    (DIRS["logs"] / "selftest.txt").write_text(report, encoding="utf-8")
+    print(report)
+    print("SELFTEST", "PASSED" if ok else "FAILED", "home:", HOME)
+    return 0 if ok else 1

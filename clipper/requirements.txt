@@ -1,7 +1,8 @@
-numpy
-requests
-pyyaml
-python-dotenv
-anthropic
-google-api-python-client
-google-auth-oauthlib
+numpy>=1.26
+requests>=2.31
+pyyaml>=6
+faster-whisper>=1.1
+opencv-python-headless>=4.10
+yt-dlp[default,curl-cffi]>=2026.11.1
+google-api-python-client>=2.100
+google-auth-oauthlib>=1.2
