@@ -2,7 +2,7 @@ name: GTA Clipper - Windows build
 
 on:
   push:
-    paths: ["clipper/**", ".github/workflows/build-windows.yml"]
+    paths: ["clipper/gtaclipper/**", "clipper/*.py", "clipper/requirements.txt", "clipper/installer.iss", ".github/workflows/build-windows.yml"]
   workflow_dispatch:
 
 permissions:

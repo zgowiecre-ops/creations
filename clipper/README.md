@@ -46,7 +46,7 @@ Se a ElevenLabs falhar, a legenda vem do Whisper local. Se o limite do Claude ac
 
 ## Configurações úteis
 - **Painel → Configurações:** chaves e lista de streamers. Se a detecção automática da webcam errar para algum streamer, troque `facecam: auto` por `{x, y, w, h}`.
-- **`%LOCALAPPDATA%\GTAClipper\config.yaml`:** horários, duração dos cortes (20–45s), quantos cortes por live, aprovação automática (`auto_approve_min_score`).
+- **`%LOCALAPPDATA%\GTAClipper\config.yaml`:** horários, duração dos cortes (15–35s), quantos cortes por live, aprovação automática (`auto_approve_min_score`).
 - **`insights.txt`:** o playbook que a IA segue. Ele é atualizado toda sexta automaticamente.
 
 ## Desenvolvimento
