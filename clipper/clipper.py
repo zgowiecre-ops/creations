@@ -124,6 +124,10 @@ def select(streamer_name, segments):
     c = CFG["clip"]
     body = "\n\n".join(f"### SEGMENTO {i+1}\n{compact(w)}" for i, w in enumerate(segments) if w)
     prompt = PROMPT.format(streamer=streamer_name, n=c["per_vod"], min=c["min_sec"], max=c["max_sec"])
+    for f, label in ((ROOT / "meus_melhores.txt", "Our own best-performing hooks (repeat what works)"),
+                     (ROOT / "hooks_semana.txt", "Titles of outlier GTA 6 Shorts this week (copy the style, not the words)")):
+        if f.exists():
+            prompt += f"\n\n{label}:\n{f.read_text(encoding='utf-8')[:1500]}"
     msg = anthropic.Anthropic().messages.create(
         model=CFG["llm"]["model"], max_tokens=CFG["llm"]["max_tokens"],
         system=prompt, messages=[{"role": "user", "content": body}])
@@ -323,6 +327,68 @@ def upload(folder: Path):
     return meta
 
 
+# ---------------------------------------------------------------- pesquisa semanal (ideia do post Virlo, grátis)
+def yt_get(endpoint, **params):
+    params["key"] = os.environ["YOUTUBE_API_KEY"]
+    r = requests.get(f"https://www.googleapis.com/youtube/v3/{endpoint}", params=params, timeout=60)
+    r.raise_for_status()
+    return r.json().get("items", [])
+
+
+def chunks(xs, n=50):
+    return [xs[i:i + n] for i in range(0, len(xs), n)]
+
+
+def research():
+    """Segunda-feira: acha Shorts de GTA 6 que bombaram MUITO acima da média do próprio canal."""
+    since = (dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=7)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    queries = ["gta 6 shorts", "gta 6 streamer clip"] + [f"{s['name']} gta 6" for s in CFG["streamers"].values() if s["priority"] == 1]
+    ids = set()
+    for q in queries:  # 100 unidades de cota cada (limite diário: 10.000)
+        ids |= {i["id"]["videoId"] for i in yt_get("search", part="id", q=q, type="video", videoDuration="short",
+                                                    publishedAfter=since, order="viewCount", maxResults=50)}
+    vids = [v for c in chunks(list(ids)) for v in yt_get("videos", part="snippet,statistics", id=",".join(c))]
+    chans = {c["id"]: c["statistics"] for ch in chunks(list({v["snippet"]["channelId"] for v in vids}))
+             for c in yt_get("channels", part="statistics", id=",".join(ch))}
+    rows = []
+    for v in vids:
+        views = int(v["statistics"].get("viewCount", 0))
+        cs = chans.get(v["snippet"]["channelId"], {})
+        avg = int(cs.get("viewCount", 0)) / max(1, int(cs.get("videoCount", 1)))
+        if views >= 20000:
+            rows.append((views / max(avg, 1000), views, v["snippet"]["title"], v["snippet"]["channelTitle"], v["id"]))
+    rows.sort(reverse=True)
+    top = rows[:20]
+    (ROOT / "hooks_semana.txt").write_text("\n".join(f"- {t}" for _, _, t, _, _ in top), encoding="utf-8")
+    rep = ["# Outliers de GTA 6 Shorts (últimos 7 dias)", "", "| x média | views | título | canal |", "|---|---|---|---|"]
+    rep += [f"| {r:.1f}x | {v:,} | [{t}](https://youtube.com/shorts/{i}) | {c} |" for r, v, t, c, i in top]
+    (ROOT / "relatorio_pesquisa.md").write_text("\n".join(rep), encoding="utf-8")
+    log(f"{len(top)} outliers -> relatorio_pesquisa.md (e hooks_semana.txt alimenta a IA)")
+
+
+def review_week():
+    """Sexta-feira: ranking dos SEUS cortes publicados; os melhores ganchos viram exemplo para a IA."""
+    metas = [json.loads(f.read_text(encoding="utf-8")) for f in P["output"].glob("*/meta.json")]
+    metas = {m["youtube_id"]: m for m in metas if m.get("youtube_id")}
+    if not metas:
+        log("nenhum corte publicado ainda")
+        return
+    stats = {v["id"]: v["statistics"] for c in chunks(list(metas)) for v in yt_get("videos", part="statistics", id=",".join(c))}
+    rows = sorted(((int(stats.get(i, {}).get("viewCount", 0)), m) for i, m in metas.items()), key=lambda x: -x[0])
+    avg = sum(v for v, _ in rows) / len(rows)
+    rep = [f"# Seus cortes (média {avg:,.0f} views)", "", "| views | x média | streamer | gancho | título |", "|---|---|---|---|---|"]
+    rep += [f"| {v:,} | {v/max(avg,1):.1f}x | {m['streamer']} | {m['hook']} | {m['title']} |" for v, m in rows]
+    by = {}
+    for v, m in rows:
+        by.setdefault(m["streamer"], []).append(v)
+    rep += ["", "## Média por streamer (suba a prioridade dos melhores em config.yaml)"]
+    rep += [f"- {s}: {sum(x)/len(x):,.0f} views ({len(x)} cortes)" for s, x in sorted(by.items(), key=lambda kv: -sum(kv[1]) / len(kv[1]))]
+    (ROOT / "relatorio_semana.md").write_text("\n".join(rep), encoding="utf-8")
+    best = [f"- {m['hook']} | {m['title']}" for v, m in rows if v >= avg][:10]
+    (ROOT / "meus_melhores.txt").write_text("\n".join(best), encoding="utf-8")
+    log("relatorio_semana.md gerado; meus_melhores.txt alimenta a IA")
+
+
 # ---------------------------------------------------------------- painel de aprovação
 PAGE = """<!doctype html><meta charset=utf-8><title>Clipper</title>
 <style>body{font-family:system-ui;background:#111;color:#eee;margin:20px}.g{display:flex;flex-wrap:wrap;gap:20px}
@@ -393,7 +459,12 @@ def main():
     sp = ap.add_subparsers(dest="cmd", required=True)
     f = sp.add_parser("frame"); f.add_argument("vod"); f.add_argument("--at", type=float, default=600)
     sp.add_parser("process"); sp.add_parser("review"); sp.add_parser("auth")
+    sp.add_parser("pesquisa"); sp.add_parser("revisao")
     a = ap.parse_args()
+    if a.cmd == "pesquisa":
+        return research()
+    if a.cmd == "revisao":
+        return review_week()
     if a.cmd == "frame":
         run(["ffmpeg", "-y", "-v", "error", "-ss", str(a.at), "-i", a.vod, "-frames:v", "1", "frame.png"])
         log("salvo frame.png - meça a webcam (x, y, largura, altura) e coloque em config.yaml")

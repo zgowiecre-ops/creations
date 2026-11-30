@@ -9,3 +9,7 @@ done/
 frame.png
 __pycache__/
 .venv/
+hooks_semana.txt
+meus_melhores.txt
+relatorio_*.md
+log.txt
