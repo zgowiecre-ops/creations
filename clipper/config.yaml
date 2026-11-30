@@ -46,6 +46,18 @@ streamers:
     platform: twitch
     priority: 2
     facecam: {x: 1440, y: 810, w: 480, h: 270}
+  # Prioridade 3: confirme que a live é em inglês antes de usar
+  # (a transcrição está configurada para inglês).
+  honeymad:
+    name: "HoneyMad"
+    platform: twitch
+    priority: 3
+    facecam: {x: 1440, y: 810, w: 480, h: 270}
+  rraenee:
+    name: "rraenee"
+    platform: kick
+    priority: 3
+    facecam: {x: 1440, y: 810, w: 480, h: 270}
 
 detect:
   window_sec: 150        # tamanho de cada trecho candidato enviado para transcrição
