@@ -41,6 +41,13 @@ detect:
   min_gap_sec: 240
   skip_start_sec: 300
 
+clips_source:
+  # Twitch/Kick: em vez de varrer a live, parte dos clipes que o PÚBLICO criou (com views).
+  enabled: true
+  scan: 60                   # quantos clipes recentes olhar
+  candidates: 10             # os mais vistos que o Sonnet vai assistir
+  max_age_days: 7
+
 local_ai:
   whisper: true              # transcrição local para achar os momentos
   cpu_model: "small.en"
@@ -51,7 +58,9 @@ clip:
   # Virlo (920 vídeos): os cortes que bombam têm 15-31s, um momento só.
   min_sec: 15
   max_sec: 35
-  per_vod: 4
+  per_vod: 4                 # máximo; o juiz pode devolver menos
+  min_score: 7               # o juiz descarta o que for abaixo disso
+  vod_candidates: 8          # modo live inteira: pré-seleção pela fala antes do juiz visual
 
 render:
   # pip: jogo em tela cheia + facecam grande por cima (formato dominante nos outliers)

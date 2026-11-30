@@ -26,10 +26,11 @@ def _prompt():
     return (custom if custom.exists() else DEFAULTS / "prompt_select.txt").read_text(encoding="utf-8")
 
 
-def select_clips(streamer_name, windows):
+def select_clips(streamer_name, windows, n=None):
     """1 chamada ao Sonnet por VOD, com ~12 trechos compactos (alguns milhares de tokens)."""
     c = CFG["clip"]
-    system = _prompt().format(streamer=streamer_name, n=c["per_vod"], min=c["min_sec"], max=c["max_sec"])
+    n = n or c["per_vod"]
+    system = _prompt().format(streamer=streamer_name, n=n, min=c["min_sec"], max=c["max_sec"])
     system += "\n\nPlaybook (proven patterns, follow them):\n" + (HOME / "insights.txt").read_text(encoding="utf-8")[:3000]
     body = "\n\n".join(f"### SEGMENT {i + 1}\n{analysis.compact(w)}" for i, w in enumerate(windows) if w)
     data = ai.ask_claude(system, body, ai.CLIP_SCHEMA)
@@ -38,18 +39,139 @@ def select_clips(streamer_name, windows):
         s, e = float(x["start"]), float(x["end"])
         e = min(max(e, s + c["min_sec"]), s + c["max_sec"])
         out.append({**x, "start": s, "end": e, "score": float(x.get("score", 0))})
-    return sorted(out, key=lambda x: -x["score"])[: c["per_vod"]]
+    return sorted(out, key=lambda x: -x["score"])[:n]
+
+
+JUDGE_SYSTEM = """You are a ruthless YouTube Shorts editor for a channel of English-speaking streamers playing GTA 6.
+You get CANDIDATE moments. For each: 4 frames in time order, the transcript ([seconds] in the candidate's own
+time base, which is also the base for start/end), and, when available, the title and view count viewers gave it
+when they clipped it live (high views = the audience already proved the moment is great).
+
+Pick at most {n}. Only pick what a STRANGER who has never heard of the streamer would stop scrolling for in the
+first second: visual spectacle (crash, explosion, chase, ragdoll, absurd NPC, glitch), a big emotional reaction
+visible on the streamer's face or in his voice, a clear setup -> payoff, or a funny line that works without context.
+It must be GTA 6 (gameplay, or the streamer reacting to GTA 6) - this is a GTA 6 channel.
+Reject: walking/driving/menus/loading screens with nothing happening, IRL segments unrelated to GTA, reading chat, inside jokes, low energy, moments that need
+the previous hour to make sense. Be honest with the score (1-10). Return only picks scoring {min_score}+;
+returning nothing is better than a weak clip.
+
+For each pick: start/end inside the candidate range, {min}-{max}s, start ON the action or the most extreme line
+(cold open), end right after the payoff. hook = on-screen text for the first 3s (max 7 words, story tease or
+question, TRUE to the clip). title = max 50 chars, streamer name, one CAPS word, one emoji, no hashtags.
+cta = one-word comment request for the end, e.g. "COMMENT 'JAIL' IF HE DESERVED IT".
+category = ending, npc, loss, sighting, radio, rage, chaos or other. why = max 10 words."""
+
+
+def _frames_jpg(src: Path, a, b, out_prefix: Path, n=4):
+    """4 frames: começo, meio, PICO DE VOLUME (onde costuma estar a ação) e fim."""
+    times = [a + (b - a) * f for f in (0.12, 0.4, 0.88)]
+    try:
+        db = analysis.fine_loudness(src, a, b - a)
+        if len(db):
+            times.insert(2, a + float(db.argmax()) / 10)
+    except Exception:
+        times.insert(2, a + (b - a) * 0.65)
+    paths = []
+    for k, t in enumerate(sorted(times)):
+        p = out_prefix.with_name(f"{out_prefix.name}_{k}.jpg")
+        run([ffmpeg(), "-y", "-v", "error", "-ss", f"{t:.2f}", "-i", str(src), "-frames:v", "1",
+             "-vf", "scale=384:-2", "-q:v", "6", str(p)])
+        paths.append(p)
+    return paths
+
+
+def judge(streamer_name, cands, work: Path):
+    """O Sonnet VÊ os candidatos (4 frames cada) + lê a fala + views do público e escolhe só o que impressiona."""
+    c = CFG["clip"]
+    system = JUDGE_SYSTEM.format(n=c["per_vod"], min=c["min_sec"], max=c["max_sec"], min_score=c["min_score"])
+    system += "\n\nPlaybook (proven patterns):\n" + (HOME / "insights.txt").read_text(encoding="utf-8")[:2500]
+    blocks = [{"type": "text", "text": f"Streamer: {streamer_name}. {len(cands)} candidates follow."}]
+    for i, cd in enumerate(cands):
+        meta = f"CANDIDATE {i} | range {cd['a']:.0f}-{cd['b']:.0f}s"
+        if cd.get("views") is not None:
+            meta += f" | viewer clip title: \"{cd.get('title', '')}\" | {cd['views']:,} views (rank {cd['rank']} of {len(cands)})"
+        blocks.append({"type": "text", "text": meta})
+        for p in _frames_jpg(cd["file"], cd["a"] - cd["s0"], cd["b"] - cd["s0"], work / f"f{i}"):
+            blocks.append(ai.image_block(p))
+        tr = analysis.compact([w for w in cd["words"] if cd["a"] <= w["s"] < cd["b"]], step=4)
+        blocks.append({"type": "text", "text": "Transcript:\n" + (tr or "(no speech)")})
+    data = ai.ask_claude(system, blocks, ai.JUDGE_SCHEMA)
+    picks = []
+    for x in data.get("picks", []):
+        i = int(x["candidate"])
+        if not 0 <= i < len(cands) or float(x["score"]) < c["min_score"]:
+            continue
+        cd = cands[i]
+        s_, e_ = max(cd["a"], float(x["start"])), min(cd["b"], float(x["end"]))
+        if e_ - s_ < c["min_sec"] * 0.6:
+            s_, e_ = cd["a"], min(cd["b"], cd["a"] + c["max_sec"])
+        picks.append((cd, {**x, "start": s_, "end": min(e_, s_ + c["max_sec"]), "score": float(x["score"]),
+                           "description": "", "tags": [], "source": cd.get("source", "vod")}))
+    return sorted(picks, key=lambda p: -p[1]["score"])[: c["per_vod"]]
+
+
+def _similar(a, b):
+    wa, wb = {w["t"].lower().strip(".,!?") for w in a}, {w["t"].lower().strip(".,!?") for w in b}
+    return len(wa) > 5 and len(wa & wb) / max(1, min(len(wa), len(wb))) > 0.6
+
+
+def process_clips_job(job):
+    """Twitch/Kick: parte dos clipes que o público criou (ordenados por views), e o Sonnet julga vendo os frames."""
+    key = job["streamer"]
+    name = CFG["streamers"][key]["name"]
+    work = DIRS["work"] / job["id"]
+    work.mkdir(parents=True, exist_ok=True)
+    _step(f"{name}: buscando os clipes mais vistos do público")
+    clips = sources.list_clips(key)[: CFG["clips_source"]["candidates"]]
+    if not clips:  # sem clipes novos: volta a varrer a live mais recente
+        vods = [v for v in sources.list_vods(key) if v["id"] not in set(state().get("seen_vods", []))]
+        if not vods:
+            raise RuntimeError("nenhum clipe nem VOD novo")
+        log.info(f"{name}: sem clipes novos do público, analisando a live")
+        return process_job(vods[0])
+    cands = []
+    for rank, cl in enumerate(clips, 1):
+        _step(f"{name}: analisando clipe {rank}/{len(clips)} ({cl['views']:,} views)")
+        try:
+            f = sources.download_clip(cl["url"], work / f"clip_{cl['id']}.mp4")
+            words = analysis.transcribe_local(f)
+            d = analysis.duration_of(f)
+        except Exception as e:
+            log.warning(f"clipe {cl['id']} ignorado: {str(e)[:120]}")
+            continue
+        if any(_similar(words, o["words"]) for o in cands):  # mesmo momento clipado por várias pessoas
+            continue
+        cands.append({"file": f, "s0": 0.0, "a": 0.0, "b": d, "words": words, "views": cl["views"], "rank": rank,
+                      "title": cl["title"], "clip_id": cl["id"], "source": "viewer_clip"})
+    _step(f"{name}: Sonnet assistindo {len(cands)} candidatos")
+    picks = judge(name, cands, work)
+    made = []
+    for cd, clip in picks:
+        try:
+            made.append(make_clip(job, clip, cd["words"], work, sec=cd["file"], s0=0.0))
+        except Exception as e:
+            log.error(f"corte falhou: {e}")
+    used = [c["clip_id"] for c in cands]
+    today = dt.date.today().isoformat()
+    update_state(lambda s: (s.setdefault("used_clips", []).extend(used), s.update(used_clips=s["used_clips"][-2000:]),
+                            s.setdefault("last_streamer_day", {}).update({key: today})))
+    shutil.rmtree(work, ignore_errors=True)
+    if not made:
+        log.info(f"{name}: nada impressionante o bastante hoje (o juiz rejeitou todos)")
+    auto_approve(made)
+    return made
 
 
 def _words_for(job_words, s, e):
     return [{"t": w["t"], "s": round(w["s"] - s, 2), "e": round(w["e"] - s, 2)} for w in job_words if s <= w["s"] < e]
 
 
-def make_clip(job, clip, local_words, work: Path):
+def make_clip(job, clip, local_words, work: Path, sec=None, s0=None):
+    """sec/s0: arquivo-fonte já baixado e o tempo (na base de local_words/clip) em que ele começa."""
     st = CFG["streamers"][job["streamer"]]
-    margin = 3.0
-    s0 = max(0.0, clip["start"] - margin)
-    sec = sources.get_section(job, s0, clip["end"] + margin, work / f"sec_{int(clip['start'])}.mp4")
+    if sec is None:
+        s0 = max(0.0, clip["start"] - 3.0)
+        sec = sources.get_section(job, s0, clip["end"] + 3.0, work / f"sec_{int(clip['start'])}.mp4")
     offset, dur = clip["start"] - s0, clip["end"] - clip["start"]
     cid = f"{dt.date.today():%Y%m%d}_{job['streamer']}_{uuid.uuid4().hex[:6]}"
     folder = DIRS["output"] / cid
@@ -94,7 +216,7 @@ def make_clip(job, clip, local_words, work: Path):
                 "description": credit, "cta": clip.get("cta", ""),
                 "tags": [],
                 "hook": clip["hook"], "why": clip.get("why", ""), "score": clip["score"],
-                "start": clip["start"], "end": clip["end"], "facecam": fc, "dur": round(final, 2),
+                "start": clip["start"], "end": clip["end"], "facecam": fc, "source": clip.get("source", "vod"), "dur": round(final, 2),
                 "category": clip.get("category", ""), "layout": CFG["render"]["layout"] if fc else "full",
                 "created": dt.datetime.now().isoformat(timespec="minutes")}
         (folder / "meta.json").write_text(json.dumps(meta, indent=2, ensure_ascii=False), encoding="utf-8")
@@ -158,16 +280,26 @@ def process_job(job):
     windows = [[x for x in an["words"] if s <= x["s"] < s + w] for s in an["starts"]]
     if not any(windows):
         raise RuntimeError("sem fala detectada nos trechos (Whisper local desligado?)")
-    _step(f"{name}: Sonnet escolhendo os melhores momentos")
-    clips = [c for c in select_clips(name, windows)  # descarta tempos inventados fora dos trechos
-             if any(s - 5 <= c["start"] <= s + w + 5 for s in an["starts"])]
+    _step(f"{name}: Sonnet pré-selecionando pela fala")
+    pre = [c for c in select_clips(name, windows, CFG["clip"]["vod_candidates"])  # descarta tempos inventados
+           if any(s - 5 <= c["start"] <= s + w + 5 for s in an["starts"])]
     _step(f"{name}: localizando a webcam")
     prime_facecam(job, an["seconds"], work)
-    made = []
-    for i, c in enumerate(clips):
-        _step(f"{name}: corte {i + 1}/{len(clips)} - baixando trecho, facecam, legendas, render")
+    cands = []
+    for i, c in enumerate(pre):
+        _step(f"{name}: baixando candidato {i + 1}/{len(pre)}")
+        a, b = max(0.0, c["start"] - 8), c["end"] + 8  # folga para o juiz ajustar o corte
         try:
-            made.append(make_clip(job, c, an["words"], work))
+            sec = sources.get_section(job, a, b, work / f"sec_{int(a)}.mp4")
+        except Exception as e:
+            log.warning(f"trecho ignorado: {str(e)[:120]}")
+            continue
+        cands.append({"file": sec, "s0": a, "a": a, "b": b, "words": an["words"], "source": "vod"})
+    _step(f"{name}: Sonnet assistindo {len(cands)} candidatos")
+    made = []
+    for cd, c in judge(name, cands, work):
+        try:
+            made.append(make_clip(job, c, an["words"], work, sec=cd["file"], s0=cd["s0"]))
         except Exception as e:
             log.error(f"corte falhou: {e}")
     if job["kind"] == "file":
@@ -206,7 +338,7 @@ def run_jobs(jobs):
         for job in jobs:
             for attempt in (1, 2):
                 try:
-                    process_job(job)
+                    (process_clips_job if job["kind"] == "clips" else process_job)(job)
                     break
                 except ai.LLMUnavailable as e:
                     STATUS["last_error"] = f"Claude: {e}"

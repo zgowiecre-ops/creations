@@ -52,36 +52,71 @@ def claude_status():
         return {"installed": True, "loggedIn": False, "error": str(e)}
 
 
-def ask_claude(system: str, user: str, schema: dict):
-    """Uma chamada headless, sem ferramentas, MCP, skills nem CLAUDE.md -> mínimo de tokens."""
+def ask_claude(system: str, user, schema: dict, effort=None):
+    """Uma chamada headless, sem ferramentas, MCP, skills nem CLAUDE.md -> mínimo de tokens.
+    user: texto, ou lista de blocos [{"type":"text",...}, {"type":"image",...}] (o Sonnet vê as imagens)."""
     exe = claude_exe()
     if not exe:
         raise LLMUnavailable("Claude Code não instalado")
     c = CFG["llm"]
-    cmd = [exe, "-p", "--model", c["model"], "--effort", c["effort"], "--output-format", "json",
+    vision = not isinstance(user, str)
+    cmd = [exe, "-p", "--model", c["model"], "--effort", effort or c["effort"],
            "--json-schema", json.dumps(schema), "--tools", "", "--strict-mcp-config",
            "--setting-sources", "project", "--disable-slash-commands", "--no-session-persistence",
            "--system-prompt", system]
+    if vision:
+        cmd += ["--input-format", "stream-json", "--output-format", "stream-json", "--verbose"]
+        stdin = json.dumps({"type": "user", "message": {"role": "user", "content": user}}) + "\n"
+    else:
+        cmd += ["--output-format", "json"]
+        stdin = user
     with tempfile.TemporaryDirectory() as cwd:  # pasta vazia: nada de CLAUDE.md/configs de projeto
         try:
-            r = subprocess.run(cmd, input=user, capture_output=True, text=True, encoding="utf-8", cwd=cwd,
+            r = subprocess.run(cmd, input=stdin, capture_output=True, text=True, encoding="utf-8", cwd=cwd,
                                env=_env(), timeout=c["timeout_sec"], creationflags=NO_WINDOW)
         except subprocess.TimeoutExpired:
             raise LLMUnavailable("Claude demorou demais")
-    try:
-        out = json.loads(r.stdout)
-    except json.JSONDecodeError:
-        raise LLMUnavailable(f"resposta inválida do Claude: {(r.stderr or r.stdout)[-500:]}")
+    out = None
+    for line in reversed((r.stdout or "").strip().splitlines()):
+        try:
+            d = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if d.get("type") == "result" or not vision:
+            out = d
+            break
+    if out is None:
+        raise LLMUnavailable(f"resposta inválida do Claude: {(r.stderr or r.stdout or '')[-500:]}")
     if out.get("is_error") or out.get("subtype") not in (None, "success"):
         raise LLMUnavailable(f"Claude recusou/limite: {str(out.get('result'))[:300]}")
     usage = out.get("usage") or {}
-    log.info(f"Claude ok: {usage.get('input_tokens', '?')} tokens entrada, {usage.get('output_tokens', '?')} saída")
+    tin = sum(usage.get(k, 0) or 0 for k in ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens"))
+    log.info(f"Claude ok: {tin} tokens entrada, {usage.get('output_tokens', '?')} saída")
     data = out.get("structured_output")
     if data is None:
         txt = out.get("result") or ""
         i, j = txt.find("{"), txt.rfind("}")
         data = json.loads(txt[i:j + 1])
     return data
+
+
+def image_block(jpg: Path):
+    import base64
+    return {"type": "image", "source": {"type": "base64", "media_type": "image/jpeg",
+                                        "data": base64.b64encode(Path(jpg).read_bytes()).decode()}}
+
+
+JUDGE_SCHEMA = {
+    "type": "object",
+    "properties": {"picks": {"type": "array", "items": {
+        "type": "object",
+        "properties": {
+            "candidate": {"type": "integer"}, "start": {"type": "number"}, "end": {"type": "number"},
+            "hook": {"type": "string"}, "title": {"type": "string"}, "cta": {"type": "string"},
+            "category": {"type": "string"}, "score": {"type": "number"}, "why": {"type": "string"}},
+        "required": ["candidate", "start", "end", "hook", "title", "score", "why"]}}},
+    "required": ["picks"],
+}
 
 
 CLIP_SCHEMA = {

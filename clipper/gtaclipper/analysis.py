@@ -31,6 +31,11 @@ def loudness(media: Path) -> np.ndarray:
     return 20 * np.log10(np.concatenate(out) + 1e-6)
 
 
+def duration_of(media):
+    from .core import duration
+    return duration(media)
+
+
 def pcm16k(media: Path, start=0.0, dur=None) -> np.ndarray:
     cmd = [ffmpeg(), "-v", "error", "-ss", f"{start:.2f}"]
     if dur:

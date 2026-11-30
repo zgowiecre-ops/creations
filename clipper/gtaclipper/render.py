@@ -58,17 +58,21 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
         s, e = remap(w["s"], segs), remap(min(w["e"], w["s"] + 1.2), segs)
         if s is not None and 0 <= s < dur and w["t"].strip():
             seg.append({"t": w["t"], "s": s, "e": e if e is not None else s + 0.3})
+    seg.sort(key=lambda w: w["s"])
     n = r["caption_words"]
+    caps = []  # (início, fim, texto); um bloco só na tela por vez
     for i in range(0, len(seg), n):
         grp = seg[i:i + n]
         for j, w in enumerate(grp):
-            s = w["s"]
-            e = min(dur, grp[j + 1]["s"] if j + 1 < len(grp) else w["e"] + 0.15)
-            if e <= s:
-                continue
             txt = " ".join(("{\\c&H00FFFF&\\fscx112\\fscy112}" + _esc(x["t"]).upper() + "{\\c&HFFFFFF&\\fscx100\\fscy100}")
                            if k == j else _esc(x["t"]).upper() for k, x in enumerate(grp))
-            ev.append(f"Dialogue: 1,{_t(s)},{_t(e)},Cap,,0,0,0,,{{\\pos({W // 2},{cap_y})}}{txt}")
+            caps.append([w["s"], w["e"] + 0.15, txt])
+    for k, c in enumerate(caps):
+        nxt = caps[k + 1][0] if k + 1 < len(caps) else dur
+        c[1] = nxt if nxt - c[1] < 0.4 else c[1]  # segura a palavra até a próxima se a pausa é curta
+        c[1] = min(c[1], nxt, dur)               # nunca sobrepõe a próxima
+        if c[1] - c[0] >= 0.04:
+            ev.append(f"Dialogue: 1,{_t(c[0])},{_t(c[1])},Cap,,0,0,0,,{{\\pos({W // 2},{cap_y})}}{c[2]}")
     path.write_text(head + "\n".join(ev) + "\n", encoding="utf-8")
 
 

@@ -76,8 +76,11 @@ _lock = threading.RLock()
 
 
 def _first_run():
-    if not CONFIG_FILE.exists():
-        shutil.copy(DEFAULTS / "config.yaml", CONFIG_FILE)
+    if not CONFIG_FILE.exists():  # só os overrides do usuário; o resto segue os padrões (que melhoram a cada versão)
+        base = yaml.safe_load((DEFAULTS / "config.yaml").read_text(encoding="utf-8"))
+        CONFIG_FILE.write_text("# Seus ajustes. Copie para cá só o que quiser mudar dos padrões.\n" +
+                               yaml.safe_dump({"streamers": base["streamers"]}, allow_unicode=True, sort_keys=False, width=200),
+                               encoding="utf-8")
     if not (HOME / "insights.txt").exists():
         shutil.copy(DEFAULTS / "insights.txt", HOME / "insights.txt")
 
