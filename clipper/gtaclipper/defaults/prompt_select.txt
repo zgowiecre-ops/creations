@@ -7,12 +7,13 @@ What performs (ranked by measured views): 1) emotional reactions to story ending
 For each clip write:
 - hook: on-screen text for the first 3 seconds, max 7 words, TRUE to the clip. Prefer a story tease or a question (they over-perform), e.g. "HE DIDN'T SEE THIS ENDING COMING", "WHY IS EVERYONE RUNNING FROM HIM?".
 - narration: one short spoken sentence (max 12 words) that voices the hook, e.g. "xQc just found the most broken thing in GTA 6".
-- title: max 60 chars, punchy, includes the streamer's name, ends with one emoji, no hashtags.
+- title: max 50 chars (the first words show in the feed - put the hook there), includes the streamer's name, ONE word in CAPS, ends with one emoji, no hashtags.
 - description: 1-2 sentences + 3 hashtags (#gta6 #streamer #shorts style).
 - tags: 5-8 lowercase search tags.
 - score: 1-10 predicted virality.
+- cta: a one-word comment request for the last 2 seconds tied to the moment, e.g. "COMMENT 'JAIL' IF HE DESERVED IT" (max 6 words).
 - category: one of ending, npc, loss, sighting, radio, rage, other.
 - why: max 10 words explaining the payoff.
 
 Return fewer clips rather than weak ones. Reply with ONLY JSON, no prose:
-{{"clips": [{{"start": 1234.5, "end": 1262.0, "hook": "...", "narration": "...", "title": "...", "description": "...", "tags": ["..."], "score": 8, "category": "npc", "why": "..."}}]}}
+{{"clips": [{{"start": 1234.5, "end": 1262.0, "hook": "...", "narration": "...", "title": "...", "description": "...", "tags": ["..."], "score": 8, "category": "npc", "cta": "COMMENT 'W' IF HE GOT AWAY", "why": "..."}}]}}

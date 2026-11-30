@@ -9,13 +9,18 @@ import requests
 
 from .core import CFG, DIRS, HOME, log, state, update_state
 
-SCOPES = ["https://www.googleapis.com/auth/youtube.upload"]
+SCOPES = ["https://www.googleapis.com/auth/youtube.upload", "https://www.googleapis.com/auth/yt-analytics.readonly"]
 SECRET = HOME / "client_secret.json"
 TOKEN = HOME / "token.json"
 
 
 def yt_ready():
     return TOKEN.exists()
+
+
+def _creds():
+    from google.oauth2.credentials import Credentials
+    return Credentials.from_authorized_user_file(str(TOKEN), SCOPES)
 
 
 def yt(interactive=False):
@@ -58,17 +63,24 @@ def upload(folder: Path):
     mf = folder / "meta.json"
     meta = json.loads(mf.read_text(encoding="utf-8"))
     slot = next_slot()
-    title = meta["title"] if "#shorts" in meta["title"].lower() else meta["title"][:88] + " #shorts"
-    body = {"snippet": {"title": title, "description": meta["description"], "tags": meta["tags"][:15],
+    title = meta["title"][:95]  # sem #shorts/hashtags: as primeiras palavras do título é que aparecem no feed
+    body = {"snippet": {"title": title, "description": meta["description"], "tags": meta.get("tags", [])[:15],
                         "categoryId": CFG["youtube"]["category_id"]},
             "status": {"privacyStatus": "private",
                        "publishAt": slot.astimezone(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
-                       "selfDeclaredMadeForKids": False}}
+                       "selfDeclaredMadeForKids": False, "containsSyntheticMedia": False}}
     req = yt().videos().insert(part="snippet,status", body=body,
                                media_body=MediaFileUpload(str(folder / "clip.mp4"), resumable=True))
     res = None
     while res is None:
         _, res = req.next_chunk()
+    cover = folder / "cover.jpg"
+    if cover.exists():
+        try:
+            from googleapiclient.http import MediaFileUpload as MF
+            yt().thumbnails().set(videoId=res["id"], media_body=MF(str(cover), mimetype="image/jpeg")).execute()
+        except Exception as e:
+            log.warning(f"capa não enviada (canal precisa estar verificado): {str(e)[:150]}")
     update_state(lambda s: s.setdefault("used_slots", []).append(slot.isoformat()))
     meta.update(status="scheduled", youtube_id=res["id"], publish_at=slot.isoformat())
     mf.write_text(json.dumps(meta, indent=2, ensure_ascii=False), encoding="utf-8")
@@ -119,6 +131,26 @@ def research():
     return top
 
 
+def retention(ids):
+    """% assistido e duração média por vídeo (YouTube Analytics). Meta do artigo: 75%+ assistido."""
+    from googleapiclient.discovery import build
+    try:
+        ya = build("youtubeAnalytics", "v2", credentials=_creds(), static_discovery=False)
+        end = dt.date.today().isoformat()
+        start = (dt.date.today() - dt.timedelta(days=60)).isoformat()
+        out = {}
+        for c in _chunks(list(ids), 40):
+            r = ya.reports().query(ids="channel==MINE", startDate=start, endDate=end, dimensions="video",
+                                   metrics="views,averageViewDuration,averageViewPercentage",
+                                   filters="video==" + ",".join(c)).execute()
+            for vid, views, avd, avp in r.get("rows", []):
+                out[vid] = {"avd": avd, "avp": avp}
+        return out
+    except Exception as e:
+        log.warning(f"retenção indisponível (reconecte o YouTube para liberar o Analytics): {str(e)[:150]}")
+        return {}
+
+
 def review_week():
     """Sexta: ranking dos seus cortes publicados por views e por streamer."""
     metas = [json.loads(f.read_text(encoding="utf-8")) for f in DIRS["output"].glob("*/meta.json")]
@@ -128,8 +160,11 @@ def review_week():
     stats = {v["id"]: v["statistics"] for c in _chunks(list(metas)) for v in _get("videos", part="statistics", id=",".join(c))}
     rows = sorted(((int(stats.get(i, {}).get("viewCount", 0)), m) for i, m in metas.items()), key=lambda x: -x[0])
     avg = sum(v for v, _ in rows) / len(rows)
-    rep = [f"# Seus cortes (média {avg:,.0f} views)", "", "| views | x média | streamer | gancho | título |", "|---|---|---|---|---|"]
-    rep += [f"| {v:,} | {v / max(avg, 1):.1f}x | {m['streamer']} | {m['hook']} | {m['title']} |" for v, m in rows]
+    ret = retention(metas)
+    rep = [f"# Seus cortes (média {avg:,.0f} views)", "", "| views | x média | % assistido | categoria | layout | gancho | título |",
+           "|---|---|---|---|---|---|---|"]
+    rep += [f"| {v:,} | {v / max(avg, 1):.1f}x | {ret.get(m['youtube_id'], {}).get('avp', '?')} | {m.get('category', '')} | "
+            f"{m.get('layout', '')} | {m['hook']} | {m['title']} |" for v, m in rows]
     (HOME / "relatorio_semana.md").write_text("\n".join(rep), encoding="utf-8")
     log.info("revisão semanal gerada")
     return rows

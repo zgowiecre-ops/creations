@@ -85,12 +85,14 @@ def make_clip(job, clip, local_words, work: Path):
             segs = analysis.keep_segments(words, db, dur, r.get("max_pause", 0.5))
         if len(db) and r.get("punch_zoom", True):
             zoom_at = render.remap(float(db.argmax()) / 10, segs)
-        final = render.render(sec, offset, dur, folder, words, clip["hook"], fc, narr, segs, zoom_at)
-        credit = f"\n\nClip from {st['name']}'s stream. All credit to {st['name']} - go support them!"
+        final = render.render(sec, offset, dur, folder, words, clip["hook"], fc, narr, segs, zoom_at,
+                              cta=clip.get("cta"), title=clip["title"])
+        # Shorts de história vivem do feed: descrição curta só com o crédito, sem hashtags/tags
+        credit = f"Clip from {st['name']}'s stream. All credit to {st['name']} - go support them!"
         meta = {"id": cid, "streamer": st["name"], "key": job["streamer"], "vod": job.get("src"),
                 "vod_title": job.get("title", ""), "status": "pending", "title": clip["title"][:95],
-                "description": clip.get("description", "") + credit,
-                "tags": list(dict.fromkeys([t.lower() for t in clip.get("tags", [])] + CFG["youtube"]["default_tags"])),
+                "description": credit, "cta": clip.get("cta", ""),
+                "tags": [],
                 "hook": clip["hook"], "why": clip.get("why", ""), "score": clip["score"],
                 "start": clip["start"], "end": clip["end"], "facecam": fc, "dur": round(final, 2),
                 "category": clip.get("category", ""), "layout": CFG["render"]["layout"] if fc else "full",

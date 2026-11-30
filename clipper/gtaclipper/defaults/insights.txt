@@ -32,3 +32,10 @@ EDIT STYLE THAT WINS (Virlo agent tactics)
 - Rising channels also post weekly RANKINGS ("Ranking GTA 6's biggest L's on stream") and multi-streamer compilations.
 
 CHANNEL SIZE DOES NOT MATTER: most outliers came from channels with 100-4,000 followers.
+
+YOUTUBE STUDIO PRACTICES (channel that went 1.8K -> 2.3M views in 21 days)
+- The first frame is the cover in the feed: open on the streamer's face already reacting, with the hook on screen.
+- Never ask to subscribe mid-video (retention drops right there). End with a one-word comment request ("COMMENT 'W'").
+- Title: max 50 chars, first words carry it, one word in CAPS, no hashtags. Story Shorts: no tags, minimal description.
+- Target 75%+ viewed. Watch where the retention curve drops and cut that kind of moment shorter next time.
+- Post at the same fixed times every day. Never delete a Short that stalled - a later hit pulls old ones up.

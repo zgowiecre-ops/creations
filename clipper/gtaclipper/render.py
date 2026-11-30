@@ -32,7 +32,7 @@ def remap(t, segs):
     return None
 
 
-def build_ass(words, dur, hook, path: Path, hook_y, cap_y, segs=None):
+def build_ass(words, dur, hook, path: Path, hook_y, cap_y, segs=None, cta=None):
     r = CFG["render"]
     W, H = r["width"], r["height"]
     head = f"""[Script Info]
@@ -50,6 +50,9 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 """
     ev = [f"Dialogue: 2,{_t(0)},{_t(r['hook_seconds'])},Hook,,0,0,0,,"
           f"{{\\pos({W // 2},{hook_y})\\fscx70\\fscy70\\t(0,140,\\fscx100\\fscy100)}}{_esc(hook.upper())}"]
+    if cta and dur > 8:  # pedir 1 palavra nos comentários no fim (no meio do vídeo derruba a retenção)
+        ev.append(f"Dialogue: 2,{_t(dur - 2.5)},{_t(dur)},Hook,,0,0,0,,"
+                  f"{{\\pos({W // 2},{hook_y})\\fscx70\\fscy70\\t(0,140,\\fscx100\\fscy100)}}{_esc(cta.upper())}")
     seg = []
     for w in words:
         s, e = remap(w["s"], segs), remap(min(w["e"], w["s"] + 1.2), segs)
@@ -79,7 +82,7 @@ def _game_x(fc, src_w=1920, src_h=1080):
 
 
 def render(src: Path, offset: float, dur: float, folder: Path, words, hook, facecam=None,
-           narration_mp3=None, segs=None, zoom_at=None, src_size=(1920, 1080)):
+           narration_mp3=None, segs=None, zoom_at=None, src_size=(1920, 1080), cta=None, title=None):
     """src: trecho baixado; offset: início do corte nele; words: tempo relativo ao corte;
     segs: trechos mantidos [(a,b)] relativos ao corte (cortes rápidos); zoom_at: segundo do pico (já remapeado)."""
     r = CFG["render"]
@@ -129,7 +132,7 @@ def render(src: Path, offset: float, dur: float, folder: Path, words, hook, face
         vf = (f"[vc]split[a][b];[a]scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},"
               f"boxblur=30:3,eq=brightness=-0.15[bg];[b]scale={W}:-2[fg];[bg][fg]overlay=0:(H-h)/2,setsar=1,ass=subs.ass[v]")
         hook_y, cap_y = H // 2 - W * 9 // 32 - 90, H // 2 + W * 9 // 32 + 150
-    build_ass(words, dur, hook, folder / "subs.ass", hook_y, cap_y, segs)
+    build_ass(words, dur, hook, folder / "subs.ass", hook_y, cap_y, segs, cta)
     inputs = ["-ss", f"{offset:.2f}", "-t", f"{(segs[-1][1] if segs else dur) + 0.05:.2f}", "-i", str(Path(src).resolve())]
     if narration_mp3:
         hs = r["hook_seconds"]
@@ -144,7 +147,22 @@ def render(src: Path, offset: float, dur: float, folder: Path, words, hook, face
          "-movflags", "+faststart", "clip.mp4"], cwd=folder)
     run([ffmpeg(), "-y", "-v", "error", "-ss", "1", "-i", "clip.mp4", "-frames:v", "1", "-vf", "scale=360:-2",
          "thumb.jpg"], cwd=folder)
+    make_cover(folder, title or hook, (zoom_at or 1.0) + 0.3)
     return dur
+
+
+def make_cover(folder: Path, text, at):
+    """Capa (aba Shorts, busca, sugeridos): frame do pico da reação + 2 linhas de texto, template fixo."""
+    words = "".join(ch for ch in text.upper() if ord(ch) < 0x2000).split()  # sem emoji (a fonte não tem)
+    half = (len(words) + 1) // 2
+    lines = [" ".join(words[:half]), " ".join(words[half:])]
+    font = CFG["render"]["font"]
+    fs = min(110, int(1350 / max(len(max(lines, key=len)), 1)))  # cabe na largura
+    txt = ",".join(f"drawtext=text='{_esc(l).replace(chr(39), '').replace(':', '')}':font='{font}':fontsize={fs}:fontcolor=white:"
+                   f"borderw=8:bordercolor=black:x=(w-tw)/2:y=h*0.745+{i * int(fs * 1.2)}" for i, l in enumerate(lines) if l)
+    run([ffmpeg(), "-y", "-v", "error", "-ss", f"{at:.2f}", "-i", "clip.mp4", "-frames:v", "1",
+         "-vf", f"drawbox=y=ih*0.72:w=iw:h=ih*0.2:color=0x5b2bd6@0.85:t=fill,{txt},scale=720:1280",
+         "-q:v", "3", "cover.jpg"], cwd=folder)
 
 
 def compile_ranked(clips, out: Path, hook):
