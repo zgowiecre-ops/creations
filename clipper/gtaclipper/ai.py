@@ -151,8 +151,9 @@ def scribe(audio: Path, offset=0.0):
                                 "timestamps_granularity": "word", "tag_audio_events": "true"},
                           files={"file": f}, timeout=600)
     r.raise_for_status()
-    return [{"t": w["text"], "s": round(w["start"] + offset, 2), "e": round(w["end"] + offset, 2)}
-            for w in r.json().get("words", []) if w.get("type") == "word"]
+    return [{"t": w["text"], "s": round(w["start"] + offset, 2), "e": round(w["end"] + offset, 2),
+             **({"event": True} if w.get("type") == "audio_event" else {})}
+            for w in r.json().get("words", []) if w.get("type") in ("word", "audio_event")]
 
 
 def tts(text, out: Path):

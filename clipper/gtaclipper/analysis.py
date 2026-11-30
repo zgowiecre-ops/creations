@@ -223,13 +223,62 @@ def pick_windows(db, words=None, k=12):
     return sorted(max(0, p - w // 2) for p in picks)
 
 
+LAUGH = re.compile(r"\b(ha(ha)+|he(he)+|lmao+|lmfao+|laugh\w*)\b", re.I)
+
+
+def shout_marks(words, db, hz, t0=0.0):
+    """Marca palavras GRITADAS (volume bem acima da média do trecho) para o Sonnet 'ouvir' a intensidade."""
+    if not len(db):
+        return words
+    base, out = float(np.median(db)), []
+    for w in words:
+        i = int((w["s"] - t0) * hz)
+        loud = 0 <= i < len(db) and db[max(0, i - 1): i + 2].max() > base + 9
+        out.append({**w, "shout": bool(loud)})
+    return out
+
+
+def audio_profile(db, hz=10, words=None, t0=0.0):
+    """Resumo do áudio em poucos tokens: curva de energia (1 caractere/seg), picos e ritmo da fala."""
+    if not len(db):
+        return "(no audio)"
+    per_sec = [float(db[i:i + hz].max()) for i in range(0, len(db), hz)]
+    base, top = float(np.median(per_sec)), max(per_sec)
+    bars = "▁▂▃▄▅▆▇█"
+    curve = "".join(bars[min(7, max(0, int((v - base + 6) / 3)))] for v in per_sec)
+    jumps = []
+    for i in range(3, len(per_sec)):  # explosão de reação: salto forte depois de 3s mais calmos
+        rise = per_sec[i] - max(per_sec[i - 3:i])
+        if rise > 10:
+            jumps.append(f"{i}s +{rise:.0f}dB")
+    txt = f"energy per second (▁ quiet → █ max): {curve}\npeak {top - base:+.0f}dB over median"
+    if jumps:
+        txt += f"; sudden spikes at {', '.join(jumps[:4])}"
+    if words:
+        sp = [w for w in words if not w.get("event")]
+        dur = max(1.0, len(per_sec))
+        txt += f"; speech {len(sp) / dur:.1f} words/s"
+        shouted = sum(1 for w in sp if w.get("shout"))
+        if shouted:
+            txt += f"; {shouted} shouted words"
+        ev = [w["t"] for w in words if w.get("event")] + [w["t"] for w in sp if LAUGH.search(w["t"])]
+        if ev:
+            txt += f"; audio events: {', '.join(dict.fromkeys(e.strip('()[]') for e in ev))}"
+    return txt
+
+
 def compact(words, step=6):
-    """Transcrição compacta com marca de tempo a cada ~6s (poucos tokens)."""
+    """Transcrição compacta com marca de tempo a cada ~6s (poucos tokens). GRITOS em maiúsculas, eventos entre []."""
     lines, cur, t0 = [], [], None
     for w in words:
         if t0 is None:
             t0 = w["s"]
-        cur.append(w["t"])
+        t = w["t"]
+        if w.get("event"):
+            t = f"[{t.strip('()[]')}]"
+        elif w.get("shout"):
+            t = t.upper()
+        cur.append(t)
         if w["e"] - t0 >= step:
             lines.append(f"[{int(t0)}] {' '.join(cur)}")
             cur, t0 = [], None

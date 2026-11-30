@@ -47,6 +47,9 @@ You get CANDIDATE moments. For each: 4 frames in time order, the transcript ([se
 time base, which is also the base for start/end), and, when available, the title and view count viewers gave it
 when they clipped it live (high views = the audience already proved the moment is great).
 
+Read the AUDIO line as strongly as the images: a sudden spike after calm, shouted words, screams or laughter
+usually mark the payoff - place the cut so it ends right after it. Flat energy with calm talk = reject.
+
 Pick at most {n}. Only pick what a STRANGER who has never heard of the streamer would stop scrolling for in the
 first second: visual spectacle (crash, explosion, chase, ragdoll, absurd NPC, glitch), a big emotional reaction
 visible on the streamer's face or in his voice, a clear setup -> payoff, or a funny line that works without context.
@@ -93,8 +96,12 @@ def judge(streamer_name, cands, work: Path):
         blocks.append({"type": "text", "text": meta})
         for p in _frames_jpg(cd["file"], cd["a"] - cd["s0"], cd["b"] - cd["s0"], work / f"f{i}"):
             blocks.append(ai.image_block(p))
-        tr = analysis.compact([w for w in cd["words"] if cd["a"] <= w["s"] < cd["b"]], step=4)
-        blocks.append({"type": "text", "text": "Transcript:\n" + (tr or "(no speech)")})
+        db = analysis.fine_loudness(cd["file"], cd["a"] - cd["s0"], cd["b"] - cd["a"])
+        ws = analysis.shout_marks([w for w in cd["words"] if cd["a"] <= w["s"] < cd["b"]], db, 10, cd["a"])
+        rel = [{**w, "s": w["s"] - cd["a"], "e": w["e"] - cd["a"]} for w in ws]
+        tr = analysis.compact(ws, step=4)
+        blocks.append({"type": "text", "text": "Audio: " + analysis.audio_profile(db, 10, rel) +
+                       "\nTranscript (SHOUTED words in caps, [sound events]):\n" + (tr or "(no speech)")})
     data = ai.ask_claude(system, blocks, ai.JUDGE_SCHEMA)
     picks = []
     for x in data.get("picks", []):
@@ -113,6 +120,22 @@ def judge(streamer_name, cands, work: Path):
 def _similar(a, b):
     wa, wb = {w["t"].lower().strip(".,!?") for w in a}, {w["t"].lower().strip(".,!?") for w in b}
     return len(wa) > 5 and len(wa & wb) / max(1, min(len(wa), len(wb))) > 0.6
+
+
+def _transcribe_candidate(f: Path, mp3: Path):
+    """ElevenLabs Scribe (mais preciso + marca risada/grito) com fallback no Whisper local."""
+    import os
+    if os.environ.get("ELEVENLABS_API_KEY") and CFG["elevenlabs"].get("judge_candidates", True):
+        try:
+            run([ffmpeg(), "-y", "-v", "error", "-i", str(f), "-vn", "-ac", "1", "-b:a", "64k", str(mp3)])
+            w = ai.scribe(mp3)
+            mp3.unlink(missing_ok=True)
+            for x in w:
+                x["precise"] = True
+            return w
+        except Exception as e:
+            log.warning(f"ElevenLabs falhou no candidato ({str(e)[:100]}); usando Whisper local")
+    return analysis.transcribe_local(f)
 
 
 def process_clips_job(job):
@@ -134,7 +157,7 @@ def process_clips_job(job):
         _step(f"{name}: analisando clipe {rank}/{len(clips)} ({cl['views']:,} views)")
         try:
             f = sources.download_clip(cl["url"], work / f"clip_{cl['id']}.mp4")
-            words = analysis.transcribe_local(f)
+            words = _transcribe_candidate(f, work / f"a_{cl['id']}.mp3")
             d = analysis.duration_of(f)
         except Exception as e:
             log.warning(f"clipe {cl['id']} ignorado: {str(e)[:120]}")
@@ -163,7 +186,7 @@ def process_clips_job(job):
 
 
 def _words_for(job_words, s, e):
-    return [{"t": w["t"], "s": round(w["s"] - s, 2), "e": round(w["e"] - s, 2)} for w in job_words if s <= w["s"] < e]
+    return [{**w, "s": round(w["s"] - s, 2), "e": round(w["e"] - s, 2)} for w in job_words if s <= w["s"] < e]
 
 
 def make_clip(job, clip, local_words, work: Path, sec=None, s0=None):
@@ -184,14 +207,18 @@ def make_clip(job, clip, local_words, work: Path, sec=None, s0=None):
             if fc and fc.pop("confident", False):  # lembra onde fica a webcam deste streamer
                 update_state(lambda s: s.setdefault("facecam_memory", {}).update({job["streamer"]: fc}))
         words = None
-        try:  # legendas precisas da ElevenLabs só no corte final (~30s de áudio)
-            a = folder / "a.mp3"
-            run([ffmpeg(), "-y", "-v", "error", "-ss", f"{offset:.2f}", "-t", f"{dur:.2f}", "-i", str(sec), "-vn",
-                 "-ac", "1", "-b:a", "96k", str(a)])
-            words = ai.scribe(a)
-            a.unlink(missing_ok=True)
-        except Exception as e:
-            log.warning(f"ElevenLabs indisponível ({str(e)[:120]}); usando legendas do Whisper local")
+        pre = _words_for(local_words, clip["start"], clip["end"])
+        if pre and all(w.get("precise") for w in pre):
+            words = [w for w in pre if not w.get("event")]
+        if not words:
+            try:  # legendas precisas da ElevenLabs só no corte final (~30s de áudio)
+                a = folder / "a.mp3"
+                run([ffmpeg(), "-y", "-v", "error", "-ss", f"{offset:.2f}", "-t", f"{dur:.2f}", "-i", str(sec), "-vn",
+                     "-ac", "1", "-b:a", "96k", str(a)])
+                words = [w for w in ai.scribe(a) if not w.get("event")]
+                a.unlink(missing_ok=True)
+            except Exception as e:
+                log.warning(f"ElevenLabs indisponível ({str(e)[:120]}); usando legendas do Whisper local")
         if not words:
             words = _words_for(local_words, clip["start"], clip["end"])
         if not words:
@@ -274,7 +301,7 @@ def process_job(job):
                 for s in starts:
                     words += analysis.transcribe_local(audio, s, w)
                 starts = analysis.pick_windows(db, words, CFG["detect"]["llm_candidates"])
-        an = {"starts": starts, "words": words, "seconds": n}
+        an = {"starts": starts, "words": analysis.shout_marks(words, db, 1), "seconds": n}
         cache.write_text(json.dumps(an))
     w = CFG["detect"]["window_sec"]
     windows = [[x for x in an["words"] if s <= x["s"] < s + w] for s in an["starts"]]
