@@ -1,0 +1,7 @@
+numpy
+requests
+pyyaml
+python-dotenv
+anthropic
+google-api-python-client
+google-auth-oauthlib

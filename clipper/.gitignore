@@ -1,0 +1,11 @@
+.env
+client_secret.json
+token.json
+state.json
+inbox/
+work/
+output/
+done/
+frame.png
+__pycache__/
+.venv/
