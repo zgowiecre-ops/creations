@@ -23,6 +23,7 @@ schedule:
   daily_time: "04:00"        # busca e processa VODs novos
   vods_per_day: 1            # 1 VOD gera 'clip.per_vod' cortes
   research_weekday: 0        # 0 = segunda: pesquisa de outliers
+  compilation_weekday: 6     # 6 = domingo: ranking #3 -> #1 com os melhores da semana
   review_weekday: 4          # 4 = sexta: relatório + IA atualiza os padrões
   weekly_time: "08:00"
 
@@ -47,16 +48,22 @@ local_ai:
   full_vod_on_gpu: true      # com GPU NVIDIA, transcreve a live inteira
 
 clip:
-  # Dados do Virlo: os cortes de GTA 6 que bombaram tem 15-31s.
-  min_sec: 20
-  max_sec: 45
+  # Virlo (920 vídeos): os cortes que bombam têm 15-31s, um momento só.
+  min_sec: 15
+  max_sec: 35
   per_vod: 4
 
 render:
+  # pip: jogo em tela cheia + facecam grande por cima (formato dominante nos outliers)
+  # split: facecam em cima / jogo embaixo. Sem webcam no trecho -> tela cheia automática.
+  layout: pip
+  jump_cuts: true            # remove pausas (cortes rápidos)
+  max_pause: 0.5
+  punch_zoom: true           # zoom no rosto no pico da reação
   width: 1080
   height: 1920
-  facecam_height: 760
-  hook_seconds: 4
+  facecam_height: 760        # só para o layout split
+  hook_seconds: 3
   font: "Arial Black"
   caption_words: 3
   narration: false

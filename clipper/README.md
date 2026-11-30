@@ -18,8 +18,15 @@ App para Windows que transforma lives de GTA 6 em Shorts e agenda no YouTube. El
 | Arquivo novo em `inbox` | Processa na hora (nome: `chave__qualquer.mp4`, ex.: `xqc__live.mp4`) |
 | Link colado no painel | Processa na hora |
 | Segunda, 08:00 | Pesquisa os Shorts de GTA 6 que bombaram na semana |
+| Domingo, 08:00 | Monta um **ranking #3 → #1** com os melhores cortes da semana (formato dos canais que mais crescem) |
 | Sexta, 08:00 | Ranking dos seus cortes; o Sonnet reescreve o *playbook* de seleção com base no que funcionou |
 | Você clica *Aprovar* | Upload agendado no próximo horário livre (12:00 / 19:00) |
+
+## Formato dos cortes (baseado em 920 vídeos analisados pelo Virlo)
+- **15–35s**, um momento só, começando direto na fala mais forte do streamer.
+- **PIP**: jogo em tela cheia + facecam grande sobreposta (formato dominante nos outliers; a tela dividida era o menos comum).
+- Gancho em texto nos primeiros 3s (story tease ou pergunta), legenda palavra a palavra, sem narração de IA.
+- Prioridade de momentos: reações a finais da história → comédia com NPC → azar/perdas → aparições/easter eggs → rádio/música.
 
 ## Como cada corte é feito (e onde roda)
 | Etapa | Onde | Custo |
@@ -30,7 +37,8 @@ App para Windows que transforma lives de GTA 6 em Shorts e agenda no YouTube. El
 | Pontuar fala + volume e enviar os 12 melhores trechos | seu PC | grátis |
 | Escolher os 4 cortes e escrever gancho, título e tags | **Claude Sonnet (assinatura)**, 1 chamada por live | ~poucos mil tokens |
 | Baixar **só os ~50s de cada corte** em 1080p | seu PC (yt-dlp) | grátis |
-| Detectar onde está a webcam do streamer | seu PC (YuNet/OpenCV) | grátis |
+| Detectar onde está a webcam (aprende a posição de cada streamer; cena sem webcam vira tela cheia) | seu PC (YuNet/OpenCV) | grátis |
+| Cortes rápidos (remove pausas) + zoom no rosto no pico da reação | seu PC | grátis |
 | Legenda palavra a palavra precisa | **ElevenLabs Scribe**, só os ~30s finais | centavos |
 | Render 1080x1920 (NVENC/QuickSync/AMF se houver GPU) | seu PC (ffmpeg) | grátis |
 

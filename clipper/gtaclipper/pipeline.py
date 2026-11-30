@@ -57,7 +57,10 @@ def make_clip(job, clip, local_words, work: Path):
     try:
         fc = st.get("facecam", "auto")
         if fc == "auto" or not isinstance(fc, dict):
-            fc = analysis.detect_facecam(sec)
+            known = state().get("facecam_memory", {}).get(job["streamer"])
+            fc = analysis.detect_facecam(sec, known)
+            if fc and fc.pop("confident", False):  # lembra onde fica a webcam deste streamer
+                update_state(lambda s: s.setdefault("facecam_memory", {}).update({job["streamer"]: fc}))
         words = None
         try:  # legendas precisas da ElevenLabs só no corte final (~30s de áudio)
             a = folder / "a.mp3"
@@ -75,14 +78,22 @@ def make_clip(job, clip, local_words, work: Path):
         if CFG["render"]["narration"] and clip.get("narration"):
             narr = folder / "hook.mp3"
             ai.tts(clip["narration"], narr)
-        render.render(sec, offset, dur, folder, words, clip["hook"], fc, narr)
+        segs, zoom_at = None, None
+        r = CFG["render"]
+        db = analysis.fine_loudness(sec, offset, dur)
+        if r.get("jump_cuts", True):
+            segs = analysis.keep_segments(words, db, dur, r.get("max_pause", 0.5))
+        if len(db) and r.get("punch_zoom", True):
+            zoom_at = render.remap(float(db.argmax()) / 10, segs)
+        final = render.render(sec, offset, dur, folder, words, clip["hook"], fc, narr, segs, zoom_at)
         credit = f"\n\nClip from {st['name']}'s stream. All credit to {st['name']} - go support them!"
         meta = {"id": cid, "streamer": st["name"], "key": job["streamer"], "vod": job.get("src"),
                 "vod_title": job.get("title", ""), "status": "pending", "title": clip["title"][:95],
                 "description": clip.get("description", "") + credit,
                 "tags": list(dict.fromkeys([t.lower() for t in clip.get("tags", [])] + CFG["youtube"]["default_tags"])),
                 "hook": clip["hook"], "why": clip.get("why", ""), "score": clip["score"],
-                "start": clip["start"], "end": clip["end"], "facecam": fc,
+                "start": clip["start"], "end": clip["end"], "facecam": fc, "dur": round(final, 2),
+                "category": clip.get("category", ""), "layout": CFG["render"]["layout"] if fc else "full",
                 "created": dt.datetime.now().isoformat(timespec="minutes")}
         (folder / "meta.json").write_text(json.dumps(meta, indent=2, ensure_ascii=False), encoding="utf-8")
         log.info(f"corte pronto: [{clip['score']:.0f}] {meta['title']}")
@@ -90,6 +101,25 @@ def make_clip(job, clip, local_words, work: Path):
     except Exception:
         shutil.rmtree(folder, ignore_errors=True)
         raise
+
+
+def prime_facecam(job, seconds, work: Path):
+    """Aprende onde fica a webcam do streamer com 3 amostras de 8s (antes dos cortes)."""
+    key = job["streamer"]
+    if isinstance(CFG["streamers"][key].get("facecam"), dict) or state().get("facecam_memory", {}).get(key):
+        return
+    for frac in (0.3, 0.5, 0.7):
+        t = int(seconds * frac)
+        try:
+            sec = sources.get_section(job, t, t + 8, work / f"probe_{t}.mp4")
+            fc = analysis.detect_facecam(sec)
+        except Exception as e:
+            log.warning(f"sonda de facecam falhou: {str(e)[:120]}")
+            continue
+        if fc and fc.pop("confident", False):
+            update_state(lambda s: s.setdefault("facecam_memory", {}).update({key: fc}))
+            log.info(f"webcam de {key} aprendida: {fc}")
+            return
 
 
 def process_job(job):
@@ -129,6 +159,8 @@ def process_job(job):
     _step(f"{name}: Sonnet escolhendo os melhores momentos")
     clips = [c for c in select_clips(name, windows)  # descarta tempos inventados fora dos trechos
              if any(s - 5 <= c["start"] <= s + w + 5 for s in an["starts"])]
+    _step(f"{name}: localizando a webcam")
+    prime_facecam(job, an["seconds"], work)
     made = []
     for i, c in enumerate(clips):
         _step(f"{name}: corte {i + 1}/{len(clips)} - baixando trecho, facecam, legendas, render")
@@ -216,6 +248,53 @@ def run_now():
     threading.Thread(target=lambda: run_jobs(daily_jobs()), daemon=True).start()
 
 
+# ------------------------------------------------------------------ compilação semanal (formato ranking)
+RANK_SCHEMA = {"type": "object", "properties": {"title": {"type": "string"}, "hook": {"type": "string"}},
+               "required": ["title", "hook"]}
+
+
+def make_compilation():
+    """Domingo: junta os 3 melhores cortes da semana num ranking #3 -> #1 (pendente para aprovação)."""
+    week = (dt.datetime.now() - dt.timedelta(days=7)).isoformat()
+    metas = [m for m in (json.loads(f.read_text(encoding="utf-8")) for f in DIRS["output"].glob("*/meta.json"))
+             if m.get("status") in ("pending", "scheduled") and m.get("created", "") >= week
+             and not m.get("compilation") and (DIRS["output"] / m["id"] / "clip.mp4").exists()]
+    metas.sort(key=lambda m: -m["score"])
+    pick, seen = [], set()
+    for m in metas:  # streamers diferentes primeiro, total <= 58s
+        if m["streamer"] in seen and len(metas) > 3:
+            continue
+        if sum(x.get("dur", 30) for x in pick) + m.get("dur", 30) <= 58:
+            pick.append(m)
+            seen.add(m["streamer"])
+        if len(pick) == 3:
+            break
+    if len(pick) < 3:
+        log.info("compilação: menos de 3 cortes na semana, pulando")
+        return None
+    pick = pick[::-1]  # #3 primeiro, o melhor no final
+    titles = "\n".join(f"#{3 - i}: {m['title']} ({m['streamer']})" for i, m in enumerate(pick))
+    try:
+        out = ai.ask_claude("Write a YouTube Shorts title (max 60 chars, ends with one emoji) and a 3-6 word ALL CAPS "
+                            "on-screen hook for a ranking compilation of GTA 6 streamer moments. JSON only.", titles, RANK_SCHEMA)
+    except Exception:
+        out = {"title": "GTA 6's Craziest Streamer Moments This Week 😭", "hook": "RANKING THIS WEEK'S CRAZIEST MOMENTS"}
+    cid = f"{dt.date.today():%Y%m%d}_ranking_{uuid.uuid4().hex[:6]}"
+    folder = DIRS["output"] / cid
+    folder.mkdir(parents=True)
+    total = render.compile_ranked([{"path": DIRS["output"] / m["id"] / "clip.mp4", "dur": m.get("dur", 30)} for m in pick],
+                                  folder, out["hook"])
+    names = ", ".join(dict.fromkeys(m["streamer"] for m in pick))
+    meta = {"id": cid, "streamer": names, "key": "ranking", "status": "pending", "compilation": True,
+            "title": out["title"][:95], "hook": out["hook"], "why": "ranking semanal", "score": 9.5, "dur": round(total, 2),
+            "description": f"Ranking the craziest GTA 6 stream moments this week. Clips from {names} - go support them!\n\n#gta6 #streamer #shorts",
+            "tags": ["gta 6", "gta 6 funny moments", "streamer moments", "ranking"] + CFG["youtube"]["default_tags"],
+            "created": dt.datetime.now().isoformat(timespec="minutes")}
+    (folder / "meta.json").write_text(json.dumps(meta, indent=2, ensure_ascii=False), encoding="utf-8")
+    log.info(f"compilação pronta: {meta['title']}")
+    return meta
+
+
 # ------------------------------------------------------------------ agendador interno
 def _due(tag, hhmm, weekday=None):
     now = dt.datetime.now()
@@ -244,6 +323,9 @@ def scheduler():
                 if _due("research", sc["weekly_time"], sc["research_weekday"]):
                     _mark("research")
                     youtube.research()
+                if _due("ranking", sc["weekly_time"], sc.get("compilation_weekday", 6)):
+                    _mark("ranking")
+                    make_compilation()
                 if _due("review", sc["weekly_time"], sc["review_weekday"]):
                     _mark("review")
                     youtube.review_week()

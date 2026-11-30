@@ -39,6 +39,41 @@ def pcm16k(media: Path, start=0.0, dur=None) -> np.ndarray:
     return np.frombuffer(run(cmd), dtype=np.int16).astype(np.float32) / 32768.0
 
 
+def fine_loudness(media: Path, start, dur, hz=10):
+    """Volume a cada 0,1s de um trecho (para cortes rápidos e zoom no pico)."""
+    sr = 8000
+    a = np.frombuffer(run([ffmpeg(), "-v", "error", "-ss", f"{start:.2f}", "-t", f"{dur:.2f}", "-i", str(media), "-vn",
+                           "-ac", "1", "-ar", str(sr), "-f", "s16le", "-"]), dtype=np.int16).astype(np.float32)
+    step = sr // hz
+    n = len(a) // step
+    if not n:
+        return np.zeros(0)
+    return 20 * np.log10(np.sqrt((a[: n * step].reshape(n, step) ** 2).mean(axis=1)) + 1e-6)
+
+
+def keep_segments(words, db, dur, max_pause=0.5, pad=0.12, hz=10):
+    """Cortes rápidos: mantém fala e momentos barulhentos, remove pausas maiores que max_pause."""
+    iv = [(max(0.0, w["s"] - pad), min(dur, w["e"] + pad)) for w in words if 0 <= w["s"] < dur]
+    if len(db):
+        loud = db > np.median(db) + 8
+        iv += [(i / hz, (i + 1) / hz) for i in np.nonzero(loud)[0] if i / hz < dur]
+    if not iv:
+        return None
+    iv.sort()
+    segs = [list(iv[0])]
+    for a, b in iv[1:]:
+        if a - segs[-1][1] <= max_pause:
+            segs[-1][1] = max(segs[-1][1], b)
+        else:
+            segs.append([a, b])
+    segs[0][0] = 0.0  # o começo frio fica intacto
+    segs = [(round(a, 2), round(b, 2)) for a, b in segs if b - a >= 0.25]
+    kept = sum(b - a for a, b in segs)
+    if kept < 0.6 * dur or len(segs) > 25:  # corte demais = algo errado; usa o trecho inteiro
+        return None
+    return segs
+
+
 # ------------------------------------------------------------------ Whisper local
 _model = None
 _gpu = None
@@ -218,13 +253,13 @@ def _faces(frames):
     import cv2
     from .core import DEFAULTS
     H, W = frames[0].shape[:2]
-    det = cv2.FaceDetectorYN.create(str(DEFAULTS / "face_yunet.onnx"), "", (W, H), 0.6, 0.3, 50)
+    det = cv2.FaceDetectorYN.create(str(DEFAULTS / "face_yunet.onnx"), "", (W, H), 0.8, 0.3, 50)
     boxes = []
     for f in frames:
         _, faces = det.detect(f)
         for r in faces if faces is not None else []:
             x, y, w, h = (int(v) for v in r[:4])
-            if w >= 12 and h >= 12:
+            if w >= 16 and h >= 16:  # lanternas/objetos do jogo dão "rostos" pequenos e de baixa confiança
                 boxes.append((x, y, w, h))
     return boxes
 
@@ -240,18 +275,57 @@ def _cluster(boxes):
     return best
 
 
-def detect_facecam(video: Path):
-    """Retorna {x,y,w,h} da webcam em pixels do vídeo original, ou None (sem rosto)."""
+def _face_in_region(frames, box, thr=0.45):
+    """Quantos frames têm rosto dentro de uma região conhecida (pega webcam escura/iluminação ruim)."""
+    import cv2
+    from .core import DEFAULTS
+    x, y, w, h = box
+    H, W = frames[0].shape[:2]
+    mx, my = int(w * 0.1), int(h * 0.1)
+    x0, y0, x1, y1 = max(0, x - mx), max(0, y - my), min(W, x + w + mx), min(H, y + h + my)
+    if x1 - x0 < 8 or y1 - y0 < 8:
+        return 0
+    s = 320 / (x1 - x0)
+    size = (320, max(16, int((y1 - y0) * s)))
+    det = cv2.FaceDetectorYN.create(str(DEFAULTS / "face_yunet.onnx"), "", size, thr, 0.3, 20)
+    hits = 0
+    for f in frames:
+        crop = cv2.resize(f[y0:y1, x0:x1], size)
+        crop = cv2.convertScaleAbs(crop, alpha=1.6, beta=25)  # clareia cena escura
+        _, faces = det.detect(crop)
+        hits += faces is not None and len(faces) > 0
+    return hits
+
+
+def detect_facecam(video: Path, known=None):
+    """Retorna {x,y,w,h} da webcam (pixels do vídeo original) ou None (sem webcam -> layout tela cheia).
+    known: posição já confirmada antes para este streamer (usada quando a detecção direta falha)."""
     import cv2
     from .core import ffprobe
     frames = _frames(video)
     if len(frames) < 6:
         return None
-    grp = _cluster(_faces(frames))
-    if len(grp) < max(3, len(frames) // 6):
-        return None
-    fx, fy, fw, fh = (int(np.median([b[i] for b in grp])) for i in range(4))
     H, W = frames[0].shape[:2]
+    out = run([ffprobe(), "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height",
+               "-of", "csv=p=0", str(video)]).decode().strip().split(",")
+    sx, sy = int(out[0]) / W, int(out[1]) / H
+
+    def from_known():
+        if not known:
+            return None
+        kb = (int(known["x"] / sx), int(known["y"] / sy), int(known["w"] / sx), int(known["h"] / sy))
+        if _face_in_region(frames, kb) >= max(3, len(frames) // 4):
+            log.info(f"facecam: usando a posição conhecida do streamer {known}")
+            return dict(known)
+        return None
+
+    grp = _cluster(_faces(frames))
+    if len(grp) < max(4, int(len(frames) * 0.4)):  # webcam real aparece em quase todo frame
+        return from_known()
+    fx, fy, fw, fh = (int(np.median([b[i] for b in grp])) for i in range(4))
+    if fw > 0.10 * W:  # rosto enorme = câmera/cutscene em tela cheia, não uma webcam sobreposta
+        log.info("facecam: rosto em tela cheia (cena IRL/cutscene) -> layout tela cheia")
+        return None
     # bordas persistentes: o retângulo da webcam é uma linha fixa enquanto o jogo se mexe
     edges = np.mean([cv2.Canny(cv2.cvtColor(f, cv2.COLOR_BGR2GRAY), 60, 160) > 0 for f in frames], axis=0)
     strong = edges > 0.6
@@ -273,7 +347,6 @@ def detect_facecam(video: Path):
     right = nearest(col, fx + fw, W, 1, lim_x)
     top = nearest(row, fy, -1, -1, lim_y)
     bottom = nearest(row, fy + fh, H, 1, lim_y)
-    # sem borda visível -> usa a borda do quadro ou uma caixa 16:9 em volta do rosto
     cw = 5.0 * fh
     left = left if left is not None else max(0, int(fx + fw / 2 - cw / 2))
     right = right if right is not None else min(W, int(fx + fw / 2 + cw / 2))
@@ -281,15 +354,17 @@ def detect_facecam(video: Path):
     top = top if top is not None else max(0, int(fy + fh / 2 - ch * 0.45))
     bottom = bottom if bottom is not None else min(H, int(top + ch))
     bw, bh = right - left, bottom - top
-    if bw < 2 * fw or bh < 1.5 * fh or bw * bh > 0.45 * W * H or not 0.8 < bw / max(bh, 1) < 2.6:
+    if bw < 2 * fw or bh < 1.5 * fh or bw * bh > 0.25 * W * H or not 0.8 < bw / max(bh, 1) < 2.6:
         log.info("facecam: borda incerta, usando caixa 16:9 em volta do rosto")
         bw = min(W, int(cw))
         bh = int(bw * 9 / 16)
         left = int(min(max(0, fx + fw / 2 - bw / 2), W - bw))
         top = int(min(max(0, fy + fh / 2 - bh * 0.45), H - bh))
-    out = run([ffprobe(), "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height",
-               "-of", "csv=p=0", str(video)]).decode().strip().split(",")
-    sx, sy = int(out[0]) / W, int(out[1]) / H
+    if bh > bw * 0.78:  # webcam é 16:9 ou 4:3; mais alta que isso = pegou o chat embaixo
+        bh = int(bw * 9 / 16)
+        if not top <= fy and fy + fh <= top + bh:
+            top = int(max(0, min(H - bh, fy + fh / 2 - bh * 0.45)))
     box = {"x": int(left * sx), "y": int(top * sy), "w": int(bw * sx), "h": int(bh * sy)}
+    box["confident"] = len(grp) >= 0.6 * len(frames)
     log.info(f"facecam detectada: {box}")
     return box

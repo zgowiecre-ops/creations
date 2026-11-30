@@ -93,7 +93,7 @@ CLIP_SCHEMA = {
             "hook": {"type": "string"}, "narration": {"type": "string"},
             "title": {"type": "string"}, "description": {"type": "string"},
             "tags": {"type": "array", "items": {"type": "string"}},
-            "score": {"type": "number"}, "why": {"type": "string"}},
+            "score": {"type": "number"}, "category": {"type": "string"}, "why": {"type": "string"}},
         "required": ["start", "end", "hook", "title", "description", "tags", "score", "why"]}}},
     "required": ["clips"],
 }

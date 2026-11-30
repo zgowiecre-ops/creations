@@ -58,12 +58,19 @@ def main():
     def render_both():
         from . import render
         words = [{"t": w, "s": i * 0.4, "e": i * 0.4 + 0.3} for i, w in enumerate("no way bro the cops".split())]
-        for name, fc in (("split", {"x": 0, "y": 356, "w": 424, "h": 240}), ("full", None)):
+        clips = []
+        for name, fc, segs in (("pip", {"x": 0, "y": 356, "w": 424, "h": 240}, [(0, 3.0), (4.0, 8.0)]),
+                               ("full", None, None), ("pip2", {"x": 1500, "y": 0, "w": 420, "h": 236}, None)):
             out = work / name
             out.mkdir(exist_ok=True)
-            render.render(src, 1.0, 8.0, out, words, "HE DIDNT EXPECT THIS", fc)
-            assert duration(out / "clip.mp4") > 7.5
-        return "split + full"
+            d = render.render(src, 1.0, 8.0, out, words, "HE DIDNT EXPECT THIS", fc, segs=segs, zoom_at=2.0)
+            assert duration(out / "clip.mp4") > d - 0.5
+            clips.append({"path": out / "clip.mp4", "dur": d})
+        rk = work / "ranking"
+        rk.mkdir(exist_ok=True)
+        render.compile_ranked(clips, rk, "RANKING THE CRAZIEST MOMENTS")
+        assert duration(rk / "clip.mp4") > 15
+        return "pip + cortes rápidos + zoom, tela cheia, ranking"
     check("render", render_both)
 
     def claude():

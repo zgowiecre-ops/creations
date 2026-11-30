@@ -25,4 +25,10 @@ TITLE FORMULA
 - Promise the emotional payoff ("cries after ending", "loses his mind", "worst luck ever").
 - Use specific names (Lucia, Jason, Niko Bellic) and numbers ("$168,000", "90 hours").
 
+EDIT STYLE THAT WINS (Virlo agent tactics)
+- Keep the streamer's facecam PROMINENT (picture-in-picture over full-screen gameplay); emotional reactions are the product.
+- Quick cuts (no dead air) and meme-style text overlays. No AI voiceover - the streamer's own voice carries it.
+- Leverage each streamer's persona (e.g. NickEh30 "family-friendly" rule broken = ironic comedy).
+- Rising channels also post weekly RANKINGS ("Ranking GTA 6's biggest L's on stream") and multi-streamer compilations.
+
 CHANNEL SIZE DOES NOT MATTER: most outliers came from channels with 100-4,000 followers.
