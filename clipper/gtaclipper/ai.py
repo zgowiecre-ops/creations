@@ -18,17 +18,20 @@ class LLMUnavailable(RuntimeError):
 
 # ------------------------------------------------------------------ Claude Code (assinatura)
 def claude_exe():
-    p = CFG["llm"].get("claude_path") or shutil.which("claude")
-    if p:
-        return p
+    """Prefere o executável nativo: um .cmd passa pelo cmd.exe, que corta argumentos com quebra de linha."""
+    if CFG["llm"].get("claude_path"):
+        return CFG["llm"]["claude_path"]
     home = Path.home()
-    cands = [home / ".local/bin/claude.exe", home / ".local/bin/claude",
-             Path(os.environ.get("APPDATA", "")) / "npm/claude.cmd"]
-    cands += [Path(p) for p in glob.glob(str(home / "AppData/Local/Programs/claude*/claude.exe"))]
-    for c in cands:
+    native = [home / ".local/bin/claude.exe", home / ".local/bin/claude"]
+    native += [Path(x) for x in glob.glob(str(home / "AppData/Local/Programs/claude*/claude.exe"))]
+    for c in native:
         if c.exists():
             return str(c)
-    return None
+    w = shutil.which("claude")
+    if w and not w.lower().endswith((".cmd", ".bat", ".ps1")):
+        return w
+    npm = Path(os.environ.get("APPDATA", "")) / "npm/claude.cmd"
+    return w or (str(npm) if npm.exists() else None)
 
 
 def _env():
@@ -63,7 +66,7 @@ def ask_claude(system: str, user, schema: dict, effort=None):
     cmd = [exe, "-p", "--model", c["model"], "--effort", effort or c["effort"],
            "--json-schema", json.dumps(schema), "--tools", "", "--strict-mcp-config",
            "--setting-sources", "project", "--disable-slash-commands", "--no-session-persistence",
-           "--system-prompt", system]
+           "--system-prompt-file", "SYSTEM.txt"]
     if vision:
         cmd += ["--input-format", "stream-json", "--output-format", "stream-json", "--verbose"]
         stdin = json.dumps({"type": "user", "message": {"role": "user", "content": user}}) + "\n"
@@ -71,6 +74,7 @@ def ask_claude(system: str, user, schema: dict, effort=None):
         cmd += ["--output-format", "json"]
         stdin = user
     with tempfile.TemporaryDirectory() as cwd:  # pasta vazia: nada de CLAUDE.md/configs de projeto
+        Path(cwd, "SYSTEM.txt").write_text(system, encoding="utf-8")
         try:
             r = subprocess.run(cmd, input=stdin, capture_output=True, text=True, encoding="utf-8", cwd=cwd,
                                env=_env(), timeout=c["timeout_sec"], creationflags=NO_WINDOW)
@@ -142,6 +146,9 @@ def _xi():
     return {"xi-api-key": k}
 
 
+XI_BAD = {"msg": None}
+
+
 def scribe(audio: Path, offset=0.0):
     """Transcrição precisa (palavra a palavra) só dos cortes finais."""
     e = CFG["elevenlabs"]
@@ -150,6 +157,9 @@ def scribe(audio: Path, offset=0.0):
                           data={"model_id": e["stt_model"], "language_code": e["language"],
                                 "timestamps_granularity": "word", "tag_audio_events": "true"},
                           files={"file": f}, timeout=600)
+    if r.status_code in (401, 403):
+        XI_BAD["msg"] = f"ElevenLabs recusou a chave ({r.status_code}): confira a chave nas Configurações"
+        raise RuntimeError(XI_BAD["msg"])
     r.raise_for_status()
     return [{"t": w["text"], "s": round(w["start"] + offset, 2), "e": round(w["end"] + offset, 2),
              **({"event": True} if w.get("type") == "audio_event" else {})}

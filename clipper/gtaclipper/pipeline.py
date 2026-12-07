@@ -78,7 +78,7 @@ def _frames_jpg(src: Path, a, b, out_prefix: Path, n=4):
     for k, t in enumerate(sorted(times)):
         p = out_prefix.with_name(f"{out_prefix.name}_{k}.jpg")
         run([ffmpeg(), "-y", "-v", "error", "-ss", f"{t:.2f}", "-i", str(src), "-frames:v", "1",
-             "-vf", "scale=384:-2", "-q:v", "6", str(p)])
+             "-vf", "scale=384:-2,format=yuvj420p", "-q:v", "6", str(p)])
         paths.append(p)
     return paths
 
@@ -125,7 +125,7 @@ def _similar(a, b):
 def _transcribe_candidate(f: Path, mp3: Path):
     """ElevenLabs Scribe (mais preciso + marca risada/grito) com fallback no Whisper local."""
     import os
-    if os.environ.get("ELEVENLABS_API_KEY") and CFG["elevenlabs"].get("judge_candidates", True):
+    if os.environ.get("ELEVENLABS_API_KEY") and not ai.XI_BAD["msg"] and CFG["elevenlabs"].get("judge_candidates", True):
         try:
             run([ffmpeg(), "-y", "-v", "error", "-i", str(f), "-vn", "-ac", "1", "-b:a", "64k", str(mp3)])
             w = ai.scribe(mp3)
@@ -206,11 +206,11 @@ def make_clip(job, clip, local_words, work: Path, sec=None, s0=None):
             fc = analysis.detect_facecam(sec, known)
             if fc and fc.pop("confident", False):  # lembra onde fica a webcam deste streamer
                 update_state(lambda s: s.setdefault("facecam_memory", {}).update({job["streamer"]: fc}))
-        words = None
+        words = None if not ai.XI_BAD["msg"] else []
         pre = _words_for(local_words, clip["start"], clip["end"])
         if pre and all(w.get("precise") for w in pre):
             words = [w for w in pre if not w.get("event")]
-        if not words:
+        if not words and not ai.XI_BAD["msg"]:
             try:  # legendas precisas da ElevenLabs só no corte final (~30s de áudio)
                 a = folder / "a.mp3"
                 run([ffmpeg(), "-y", "-v", "error", "-ss", f"{offset:.2f}", "-t", f"{dur:.2f}", "-i", str(sec), "-vn",
@@ -360,6 +360,7 @@ def run_jobs(jobs):
         log.info("já existe um processamento em andamento")
         return
     STATUS.update(running=True, last_error=None)
+    ai.XI_BAD["msg"] = None  # testa a chave de novo a cada ciclo
     try:
         ensure_ffmpeg()
         for job in jobs:
@@ -378,6 +379,8 @@ def run_jobs(jobs):
                     if attempt == 2:  # não insiste no mesmo VOD quebrado todo dia
                         update_state(lambda s: s.setdefault("seen_vods", []).append(job["id"]))
     finally:
+        if ai.XI_BAD["msg"]:
+            STATUS["last_error"] = ai.XI_BAD["msg"]
         STATUS.update(running=False, step="parado")
         update_state(lambda s: s.update(last_run=dt.datetime.now().isoformat(timespec="minutes")))
         _run_lock.release()

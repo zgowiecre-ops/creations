@@ -293,7 +293,7 @@ def build(plan_, folder: Path, part=1):
     run([ffmpeg(), "-y", "-v", "error", *inputs, "-filter_complex", fc, "-map", "[v]", "-map", "[aout]",
          "-c:v", enc, *enc_args, "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart",
          "clip.mp4"], cwd=folder)
-    run([ffmpeg(), "-y", "-v", "error", "-ss", "0.5", "-i", "clip.mp4", "-frames:v", "1", "-vf", "scale=360:-2",
+    run([ffmpeg(), "-y", "-v", "error", "-ss", "0.5", "-i", "clip.mp4", "-frames:v", "1", "-vf", "scale=360:-2,format=yuvj420p",
          "thumb.jpg"], cwd=folder)
     shutil.copy(folder / "thumb.jpg", folder / "cover.jpg")
     return title, total, seq

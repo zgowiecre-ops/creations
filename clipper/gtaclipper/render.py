@@ -8,7 +8,7 @@ Extras: cortes rápidos (remove pausas), zoom no rosto no pico da reação, lege
 """
 from pathlib import Path
 
-from .core import CFG, ffmpeg, run, video_encoder
+from .core import CFG, ffmpeg, log, run, video_encoder
 
 
 def _t(t):
@@ -149,9 +149,12 @@ def render(src: Path, offset: float, dur: float, folder: Path, words, hook, face
     run([ffmpeg(), "-y", "-v", "error", *inputs, "-filter_complex", pre + vf + af, "-map", "[v]", "-map", "[aout]",
          "-c:v", enc, *enc_args, "-r", "30", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "160k",
          "-movflags", "+faststart", "clip.mp4"], cwd=folder)
-    run([ffmpeg(), "-y", "-v", "error", "-ss", "1", "-i", "clip.mp4", "-frames:v", "1", "-vf", "scale=360:-2",
+    run([ffmpeg(), "-y", "-v", "error", "-ss", "1", "-i", "clip.mp4", "-frames:v", "1", "-vf", "scale=360:-2,format=yuvj420p",
          "thumb.jpg"], cwd=folder)
-    make_cover(folder, title or hook, (zoom_at or 1.0) + 0.3)
+    try:  # capa é opcional: falhar aqui não derruba o corte
+        make_cover(folder, title or hook, (zoom_at or 1.0) + 0.3)
+    except Exception as e:
+        log.warning(f"capa não gerada: {str(e)[:150]}")
     return dur
 
 
@@ -165,7 +168,7 @@ def make_cover(folder: Path, text, at):
     txt = ",".join(f"drawtext=text='{_esc(l).replace(chr(39), '').replace(':', '')}':font='{font}':fontsize={fs}:fontcolor=white:"
                    f"borderw=8:bordercolor=black:x=(w-tw)/2:y=h*0.745+{i * int(fs * 1.2)}" for i, l in enumerate(lines) if l)
     run([ffmpeg(), "-y", "-v", "error", "-ss", f"{at:.2f}", "-i", "clip.mp4", "-frames:v", "1",
-         "-vf", f"drawbox=y=ih*0.72:w=iw:h=ih*0.2:color=0x5b2bd6@0.85:t=fill,{txt},scale=720:1280",
+         "-vf", f"drawbox=y=ih*0.72:w=iw:h=ih*0.2:color=0x5b2bd6@0.85:t=fill,{txt},scale=720:1280,format=yuvj420p",
          "-q:v", "3", "cover.jpg"], cwd=folder)
 
 
@@ -189,6 +192,6 @@ def compile_ranked(clips, out: Path, hook):
     run([ffmpeg(), "-y", "-v", "error", *inputs, "-filter_complex", fc, "-map", "[v]", "-map", "[aout]",
          "-c:v", enc, *enc_args, "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart",
          "clip.mp4"], cwd=out)
-    run([ffmpeg(), "-y", "-v", "error", "-ss", "1", "-i", "clip.mp4", "-frames:v", "1", "-vf", "scale=360:-2",
+    run([ffmpeg(), "-y", "-v", "error", "-ss", "1", "-i", "clip.mp4", "-frames:v", "1", "-vf", "scale=360:-2,format=yuvj420p",
          "thumb.jpg"], cwd=out)
     return total
