@@ -73,6 +73,22 @@ def main():
         return "pip + cortes rápidos + zoom, tela cheia, ranking"
     check("render", render_both)
 
+    def comp():
+        from zoneinfo import ZoneInfo
+        from . import compilations as C
+        ZoneInfo("America/Sao_Paulo")
+        w = [{"t": x, "s": 1 + j * 0.4, "e": 1.3 + j * 0.4} for j, x in enumerate("no way bro".split())]
+        items = [{"id": f"t{i}", "streamer": "kaicenat", "name": "Test", "file": str(src), "dur": 12, "views": 10,
+                  "label": f"Item {i}", "pov": "POV: test", "peak": 1.0, "end": 10, "words": w, "intensity": 8}
+                 for i in range(3)]
+        out = work / "comp"
+        out.mkdir(exist_ok=True)
+        C.build({"theme": "rage", "scope": "all", "series": "rage:all", "format": "top3", "items": items,
+                 "order": "out_of_order", "title_tpl": C.TITLES[1], "palette": C.PALETTES[1]}, out, part=2)
+        assert duration(out / "clip.mp4") > 20
+        return "compilado top3 + Part 2 + fuso horário"
+    check("compilados", comp)
+
     def claude():
         from . import ai
         return json.dumps(ai.claude_status())

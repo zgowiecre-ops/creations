@@ -91,7 +91,10 @@ def page():
 <label>Descrição</label><textarea name=desc rows=3>{E(m['description'])}</textarea>
 <div class=row style="margin-top:8px"><button class=ok name=a value=ok>Aprovar e agendar</button><button class=no name=a value=no>Rejeitar</button></div></form>"""
                     for m in pend) or "<p class=meta>Nada pendente. Os cortes aparecem aqui sozinhos.</p>"
-    sch = "".join(f"<li>{E(m['publish_at'][:16].replace('T', ' '))} — {E(m['title'])}</li>" for m in sched) or "<li class=meta>nenhum</li>"
+    sch = "".join(f"<li>{E(m['publish_at'][:16].replace('T', ' '))} — {E(m['title'])}"
+                  + (f" <form method=post action=/part style=display:inline><input type=hidden name=series value=\"{E(m['series'])}\">"
+                     f"<button class=sec>Fazer Part {m.get('part', 1) + 1}</button></form>" if m.get("series") else "")
+                  + "</li>" for m in sched) or "<li class=meta>nenhum</li>"
     opts = "".join(f'<option value="{k}">{E(v["name"])}</option>' for k, v in CFG["streamers"].items())
     streamers_yaml = yaml.safe_dump(CFG["streamers"], allow_unicode=True, sort_keys=False, width=200)
     learn = st.get("last_learn_changes")
@@ -99,6 +102,7 @@ def page():
 <title>GTA Clipper</title><style>{CSS}</style><header><h1>🎬 GTA Clipper</h1><span id=st class=pill>…</span>
 <span class=pill>último ciclo: {E(st.get('last_run', 'nunca').replace('T', ' '))}</span>
 <form method=post action=/run><button>Rodar agora</button></form>
+<form method=post action=/comp><button class=sec>Gerar compilado</button></form>
 {f'<span class=pill style="color:#fff;background:var(--bad)">{E(pipeline.STATUS["last_error"] or "")}</span>' if pipeline.STATUS.get("last_error") else ''}</header>
 <main>
 {f'<h2>Configuração ({len(steps) - len(todo)}/{len(steps)})</h2><div class=setup>{setup}</div>' if todo else ''}
@@ -187,6 +191,11 @@ class Handler(BaseHTTPRequestHandler):
                     m["status"] = "rejected"
                     mf.write_text(json.dumps(m, indent=2, ensure_ascii=False), encoding="utf-8")
                     (folder / "clip.mp4").unlink(missing_ok=True)
+            elif p in ("/comp", "/part"):
+                from . import compilations
+                sk = q.get("series") or None
+                threading.Thread(target=lambda: compilations.make(series_key=sk), daemon=True).start()
+                log.info("gerando compilado" + (f" (próxima parte de {sk})" if sk else ""))
             elif p == "/run":
                 pipeline.run_now()
             elif p == "/add":

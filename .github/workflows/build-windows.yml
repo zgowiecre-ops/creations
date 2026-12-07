@@ -46,7 +46,7 @@ jobs:
             --collect-submodules gtaclipper `
             --collect-all faster_whisper --collect-all ctranslate2 --collect-all onnxruntime `
             --collect-all av --collect-all curl_cffi --collect-submodules yt_dlp `
-            --collect-data googleapiclient
+            --collect-data googleapiclient --collect-data tzdata
           New-Item -ItemType Directory -Force dist/GTAClipper/bin | Out-Null
           Copy-Item bin_ffmpeg/* dist/GTAClipper/bin/
 

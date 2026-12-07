@@ -23,7 +23,7 @@ schedule:
   daily_time: "04:00"        # busca e processa VODs novos
   vods_per_day: 1            # 1 VOD gera 'clip.per_vod' cortes
   research_weekday: 0        # 0 = segunda: pesquisa de outliers
-  compilation_weekday: 6     # 6 = domingo: ranking #3 -> #1 com os melhores da semana
+  compilation_days: [2, 6]   # quarta e domingo: compilado temático (ranking 1..N, séries Part N)
   review_weekday: 4          # 4 = sexta: relatório + IA atualiza os padrões
   weekly_time: "08:00"
 

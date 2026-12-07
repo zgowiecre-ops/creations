@@ -484,9 +484,14 @@ def scheduler():
                 if _due("research", sc["weekly_time"], sc["research_weekday"]):
                     _mark("research")
                     youtube.research()
-                if _due("ranking", sc["weekly_time"], sc.get("compilation_weekday", 6)):
+                if dt.datetime.now().weekday() in sc.get("compilation_days", [2, 6]) and _due("ranking", sc["weekly_time"]):
                     _mark("ranking")
-                    make_compilation()
+                    from . import compilations
+                    compilations.make()
+                if _due("parts", sc["weekly_time"]):
+                    _mark("parts")
+                    from . import compilations
+                    compilations.auto_next_parts()
                 if _due("review", sc["weekly_time"], sc["review_weekday"]):
                     _mark("review")
                     youtube.review_week()

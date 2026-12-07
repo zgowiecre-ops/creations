@@ -115,12 +115,15 @@ def install_cuda():
     import requests
     for pkg in CUDA_WHEELS:
         info = requests.get(f"https://pypi.org/pypi/{pkg}/json", timeout=60).json()
-        if pkg == "nvidia-cudnn-cu12":  # ctranslate2 4.x usa cuDNN 9
-            ver = max((v for v in info["releases"] if v.startswith("9.")), key=lambda v: [int(x) for x in v.split(".") if x.isdigit()])
-            files = info["releases"][ver]
-        else:
-            files = info["urls"]
-        url = next(f["url"] for f in files if f["filename"].endswith("win_amd64.whl"))
+        pref = "9." if pkg == "nvidia-cudnn-cu12" else "12."  # ctranslate2 4.x: CUDA 12 + cuDNN 9
+        key = lambda v: [int(x) for x in v.split(".") if x.isdigit()]
+        url = None
+        for ver in sorted((v for v in info["releases"] if v.startswith(pref)), key=key, reverse=True):
+            url = next((f["url"] for f in info["releases"][ver] if f["filename"].endswith("win_amd64.whl")), None)
+            if url:
+                break
+        if not url:
+            raise RuntimeError(f"nenhum wheel Windows para {pkg}")
         log.info(f"GPU: baixando {pkg} ...")
         data = requests.get(url, timeout=1800).content
         with zipfile.ZipFile(io.BytesIO(data)) as z:
@@ -419,6 +422,10 @@ def detect_facecam(video: Path, known=None):
         if not top <= fy and fy + fh <= top + bh:
             top = int(max(0, min(H - bh, fy + fh / 2 - bh * 0.45)))
     box = {"x": int(left * sx), "y": int(top * sy), "w": int(bw * sx), "h": int(bh * sy)}
-    box["confident"] = len(grp) >= 0.6 * len(frames)
+    inside = _face_in_region(frames, (int(left), int(top), int(bw), int(bh)), thr=0.6)
+    if inside < max(3, len(frames) // 4):  # caixa sem rosto (ex.: mapa do jogo) -> não é webcam
+        log.info("facecam: caixa sem rosto confirmado, descartada")
+        return from_known()
+    box["confident"] = len(grp) >= 0.6 * len(frames) and inside >= len(frames) // 2
     log.info(f"facecam detectada: {box}")
     return box

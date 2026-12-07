@@ -6,3 +6,4 @@ opencv-python-headless>=4.10
 yt-dlp[default,curl-cffi]>=2026.11.1
 google-api-python-client>=2.100
 google-auth-oauthlib>=1.2
+tzdata>=2024.1

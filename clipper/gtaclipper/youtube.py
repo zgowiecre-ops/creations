@@ -42,10 +42,26 @@ def yt(interactive=False):
     return build("youtube", "v3", credentials=creds, static_discovery=True)
 
 
-def next_slot():
+def reserve_slot():
+    """Escolhe E reserva o horário numa única operação travada (aprovações simultâneas não colidem)."""
+    box = {}
+
+    def pick(s):
+        used = s.setdefault("used_slots", [])
+        box["t"] = next_slot(set(used))
+        used.append(box["t"].isoformat())
+    update_state(pick)
+    return box["t"]
+
+
+def release_slot(t):
+    update_state(lambda s: s.get("used_slots", []).remove(t.isoformat()) if t.isoformat() in s.get("used_slots", []) else None)
+
+
+def next_slot(used=None):
     y = CFG["youtube"]
     tz = ZoneInfo(y["timezone"])
-    used = set(state().get("used_slots", []))
+    used = used if used is not None else set(state().get("used_slots", []))
     now = dt.datetime.now(tz) + dt.timedelta(hours=1)
     day = now.date()
     for _ in range(90):
@@ -62,18 +78,22 @@ def upload(folder: Path):
     from googleapiclient.http import MediaFileUpload
     mf = folder / "meta.json"
     meta = json.loads(mf.read_text(encoding="utf-8"))
-    slot = next_slot()
+    slot = reserve_slot()
     title = meta["title"][:95]  # sem #shorts/hashtags: as primeiras palavras do título é que aparecem no feed
     body = {"snippet": {"title": title, "description": meta["description"], "tags": meta.get("tags", [])[:15],
                         "categoryId": CFG["youtube"]["category_id"]},
             "status": {"privacyStatus": "private",
                        "publishAt": slot.astimezone(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
                        "selfDeclaredMadeForKids": False, "containsSyntheticMedia": False}}
-    req = yt().videos().insert(part="snippet,status", body=body,
-                               media_body=MediaFileUpload(str(folder / "clip.mp4"), resumable=True))
-    res = None
-    while res is None:
-        _, res = req.next_chunk()
+    try:
+        req = yt().videos().insert(part="snippet,status", body=body,
+                                   media_body=MediaFileUpload(str(folder / "clip.mp4"), resumable=True))
+        res = None
+        while res is None:
+            _, res = req.next_chunk()
+    except Exception:
+        release_slot(slot)
+        raise
     cover = folder / "cover.jpg"
     if cover.exists():
         try:
@@ -81,9 +101,11 @@ def upload(folder: Path):
             yt().thumbnails().set(videoId=res["id"], media_body=MF(str(cover), mimetype="image/jpeg")).execute()
         except Exception as e:
             log.warning(f"capa não enviada (canal precisa estar verificado): {str(e)[:150]}")
-    update_state(lambda s: s.setdefault("used_slots", []).append(slot.isoformat()))
     meta.update(status="scheduled", youtube_id=res["id"], publish_at=slot.isoformat())
     mf.write_text(json.dumps(meta, indent=2, ensure_ascii=False), encoding="utf-8")
+    if meta.get("series"):
+        from . import compilations
+        compilations.record_upload(meta)
     log.info(f"agendado no YouTube: {meta['title']} -> {slot:%d/%m %H:%M}")
     return meta
 

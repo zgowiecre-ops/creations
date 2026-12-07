@@ -142,7 +142,7 @@ def clips_url(key):
     return None
 
 
-def list_clips(key):
+def list_clips(key, skip_used=True):
     """Clipes recentes que o público criou, ordenados por views (o público já disse o que é bom)."""
     url = clips_url(key)
     if not url:
@@ -155,7 +155,7 @@ def list_clips(key):
         if info.get("entries"):
             break
         time.sleep(3)
-    used = set(state().get("used_clips", []))
+    used = set(state().get("used_clips", [])) if skip_used else set()
     out = []
     for e in info.get("entries") or []:
         ts, dur = e.get("timestamp") or 0, e.get("duration") or 0
